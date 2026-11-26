@@ -274,12 +274,13 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(Panel.Scroll.gameObject.activeInHierarchy, Is.False, "Repair operations are hidden while editing appearance.");
             var spray = editor.GetComponentsInChildren<Button>().First(b => b.GetComponentInChildren<Text>().text == "喷涂");
             yield return Click(spray);
-            Assert.That(Station.CleaningActive, Is.True, "A brush claims the bench input.");
+            Assert.That(Station.BenchMode, Is.EqualTo(BenchInputMode.Cosmetics));
+            Assert.That(Station.CleaningActive, Is.False);
             Assert.That(bridge.CanInteract, Is.False);
             Assert.That(Panel.Visible, Is.True, "The workspace header stays while painting.");
             Assert.That(bridge.ExecuteWholeItemFromPanel("fixture.connect"), Is.False);
             yield return Click(Panel.ModeButton(false));
-            Assert.That(Station.CleaningActive, Is.False, "Returning to repair switches the brush off.");
+            Assert.That(Station.BenchMode, Is.EqualTo(BenchInputMode.None), "Returning to repair releases the brush.");
             Assert.That(Panel.AppearanceOpen, Is.False);
             yield return Layout();
             Assert.That(editor.gameObject.activeInHierarchy, Is.False);

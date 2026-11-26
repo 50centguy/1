@@ -21,7 +21,12 @@ namespace BorderRepair.Inspection
 
         public bool ScanModeActive { get; private set; }
         public bool ScanAllowed { get; set; }
-        public bool InteractionSuppressed { get; set; }
+        readonly HashSet<object> inputOwners = new HashSet<object>();
+        public bool InteractionSuppressed => inputOwners.Count > 0;
+        public void SuppressInput(object owner, bool suppress)
+        {
+            if (suppress) inputOwners.Add(owner); else inputOwners.Remove(owner);
+        }
         public InspectionPoint Hovered { get; private set; }
 
         bool showScannedTint = true;

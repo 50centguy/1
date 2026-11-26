@@ -13,6 +13,7 @@ namespace BorderRepair.RepairProps
     // build would need both in the build list (not added here).
     public sealed class Berth04Playable : MonoBehaviour
     {
+        public const string EntryScene = "Assets/RepairProps/Scenes/Berth04_Playable.unity";
         public const string ClinicScene = "Assets/RepairProps/Scenes/RepairProps_Clinic.unity";
         /// <summary>The copy of the clinic with its stations moved into the B1 (ExteriorDistrictPass.BuildPlayable).</summary>
         public const string PlayableClinicScene = RepairBenchV2Runtime.PlayableClinicPath;
@@ -46,7 +47,9 @@ namespace BorderRepair.RepairProps
         {
             yield return LoadScene(PlayableClinicScene, LoadSceneMode.Single);
             var clinic = SceneManager.GetSceneByPath(PlayableClinicScene);
-            if (StartTutorial && !UnityEngine.XR.XRSettings.isDeviceActive) ClinicTutorialRuntime.Begin();
+            // The loader belongs to this visit. Leaving the clinic releases its singleton and join.
+            SceneManager.MoveGameObjectToScene(gameObject, clinic);
+            if (StartTutorial && BorderRepair.TwoNight.TwoNightRun.Current?.phase != BorderRepair.TwoNight.TwoNightPhase.Night2Open && !UnityEngine.XR.XRSettings.isDeviceActive) ClinicTutorialRuntime.Begin();
             yield return LoadScene(DistrictScene, LoadSceneMode.Additive);
             var district = SceneManager.GetSceneByPath(DistrictScene);
             if (!clinic.isLoaded || !district.isLoaded)

@@ -15,6 +15,7 @@ namespace BorderRepair.TwoNight
     public sealed class ClinicSupplyReceipt
     {
         public string id, sku;
+        public string purchaseId;
         public int quantity, unitPrice, night;
         public bool refund;
     }
@@ -23,12 +24,15 @@ namespace BorderRepair.TwoNight
     public sealed class ClinicSupplyReservation
     {
         public string caseId, sku;
+        public string purchaseId;
         public bool consumed;
     }
 
     [Serializable]
     public sealed class ClinicSupplyState
     {
+        // Runtime only. Allocating or consuming a part can change the shop without adding a transaction.
+        public int Revision { get; internal set; }
         public List<ClinicSupplyReceipt> receipts = new List<ClinicSupplyReceipt>();
         public List<ClinicSupplyReservation> reservations = new List<ClinicSupplyReservation>();
     }
@@ -66,10 +70,16 @@ namespace BorderRepair.TwoNight
             foreach (var r in s.supplies.reservations) if (r.sku == sku) count--;
             return count;
         }
-        public static int Allocated(TwoNightState s, string sku)
-            => s?.supplies == null ? 0 : s.supplies.reservations.FindAll(r => r.sku == sku && !r.consumed).Count;
-        public static int Consumed(TwoNightState s, string sku)
-            => s?.supplies == null ? 0 : s.supplies.reservations.FindAll(r => r.sku == sku && r.consumed).Count;
+        public static int Allocated(TwoNightState s, string sku) => CountReservations(s, sku, false);
+        public static int Consumed(TwoNightState s, string sku) => CountReservations(s, sku, true);
+        static int CountReservations(TwoNightState s, string sku, bool consumed)
+        {
+            if (s?.supplies == null) return 0;
+            int count = 0;
+            foreach (var reservation in s.supplies.reservations)
+                if (reservation.sku == sku && reservation.consumed == consumed) count++;
+            return count;
+        }
         public static bool HasAllocation(TwoNightState s, string caseId, string sku = null)
             => s?.supplies != null && RequiredSku(caseId) != null && s.supplies.reservations.Exists(r => r.caseId == caseId &&
                 !r.consumed && r.sku == RequiredSku(caseId) && (sku == null || r.sku == sku));
@@ -104,7 +114,7 @@ namespace BorderRepair.TwoNight
             if (!Quote(s, cart, out _, out reason)) return false;
             // Validate the entire basket before posting any debit or stock receipt.
             foreach (var p in products)
-                if (cart.TryGetValue(p.Id, out int count)) AddReceipt(s, prefix + p.Id, p, count, false);
+                if (cart.TryGetValue(p.Id, out int count)) AddReceipt(s, prefix + p.Id, p, count, p.Price, null);
             reason = "采购完成，配件已入库。";
             return true;
         }
@@ -120,8 +130,27 @@ namespace BorderRepair.TwoNight
             if (s.transactions.Exists(t => t.id.StartsWith(ReceiptPrefix + requestId + "-", StringComparison.Ordinal)))
             { reason = "这张退货单已经入账。"; return false; }
             if (Available(s, sku) < count) { reason = "可退库存不足；已安装或已交件的配件不可退货。"; return false; }
-            if ((long)s.Cash + (long)p.Price * count > int.MaxValue) { reason = "余额超过账本上限。"; return false; }
-            AddReceipt(s, id, p, count, true);
+            if (!TryGetLots(s.supplies, sku, out var lots)) { reason = "库存与原采购单不符。"; return false; }
+            long total = 0;
+            int left = count;
+            foreach (var lot in lots)
+            {
+                int take = Math.Min(left, lot.remaining);
+                total += (long)take * lot.receipt.unitPrice;
+                left -= take;
+            }
+            if (left != 0 || total <= 0 || (long)s.Cash + total > int.MaxValue)
+            { reason = "库存或退款金额超出账本范围。"; return false; }
+            left = count;
+            foreach (var lot in lots)
+            {
+                int take = Math.Min(left, lot.remaining);
+                if (take == 0) continue;
+                AddReceipt(s, id, p, take, lot.receipt.unitPrice, lot.receipt.id);
+                left -= take;
+                if (left == 0) break;
+                id = ReceiptPrefix + Guid.NewGuid().ToString("N") + "-" + sku;
+            }
             reason = "闲置配件已退回，款项已入账。";
             return true;
         }
@@ -134,18 +163,26 @@ namespace BorderRepair.TwoNight
                 trade.state != ClinicTradeState.InRepair || s.supplies.reservations.Exists(r => r.caseId == caseId))
             { reason = "当前工单不能领用这件配件。"; return false; }
             if (Available(s, sku) < 1) { reason = "缺少" + Find(sku).Name + "，请先到配件采购入库。"; return false; }
-            s.supplies.reservations.Add(new ClinicSupplyReservation { caseId = caseId, sku = sku });
+            if (!TryGetLots(s.supplies, sku, out var lots)) { reason = "库存与原采购单不符。"; return false; }
+            var lot = lots.Find(l => l.remaining > 0);
+            if (lot == null) { reason = "没有可领用的采购批次。"; return false; }
+            s.supplies.reservations.Add(new ClinicSupplyReservation { caseId = caseId, sku = sku, purchaseId = lot.receipt.id });
+            s.supplies.Revision++;
             return true;
         }
         public static bool Release(TwoNightState s, string caseId)
         {
             if (s?.supplies == null) return false;
-            return s.supplies.reservations.RemoveAll(r => r.caseId == caseId && !r.consumed) == 1;
+            int removed = s.supplies.reservations.RemoveAll(r => r.caseId == caseId && !r.consumed);
+            if (removed > 0) s.supplies.Revision++;
+            return removed == 1;
         }
         public static void Deliver(TwoNightState s, string caseId)
         {
             var r = s?.supplies?.reservations.Find(a => a.caseId == caseId);
-            if (r != null) r.consumed = true;
+            if (r == null || r.consumed) return;
+            r.consumed = true;
+            s.supplies.Revision++;
         }
 
         static bool ValidRequest(string id) => Guid.TryParseExact(id, "N", out _);
@@ -159,12 +196,67 @@ namespace BorderRepair.TwoNight
             if (cash < 0 || cash > int.MaxValue) { reason = "账本余额无效，请先核对收支。"; return false; }
             return true;
         }
-        static void AddReceipt(TwoNightState s, string id, ClinicSupplyProduct p, int count, bool refund)
+        sealed class PurchaseLot
         {
-            int amount = p.Price * count * (refund ? 1 : -1);
+            public ClinicSupplyReceipt receipt;
+            public int remaining;
+        }
+
+        static bool TryGetLots(ClinicSupplyState stock, string sku, out List<PurchaseLot> lots)
+        {
+            lots = new List<PurchaseLot>();
+            foreach (var receipt in stock.receipts)
+            {
+                if (receipt == null || receipt.sku != sku) continue;
+                if (!receipt.refund)
+                {
+                    lots.Add(new PurchaseLot { receipt = receipt, remaining = receipt.quantity });
+                    continue;
+                }
+                if (!string.IsNullOrEmpty(receipt.purchaseId))
+                {
+                    var source = lots.Find(l => l.receipt.id == receipt.purchaseId);
+                    if (source == null || source.receipt.unitPrice != receipt.unitPrice || source.remaining < receipt.quantity) return false;
+                    source.remaining -= receipt.quantity;
+                    continue;
+                }
+                // Legacy refunds used the then-current catalog price and carried no lot identity.
+                int remaining = receipt.quantity;
+                foreach (var lot in lots)
+                {
+                    int take = Math.Min(remaining, lot.remaining);
+                    lot.remaining -= take;
+                    remaining -= take;
+                    if (remaining == 0) break;
+                }
+                if (remaining != 0) return false;
+            }
+            // Honour exact allocations first, then assign untagged legacy reservations FIFO.
+            foreach (var r in stock.reservations)
+            {
+                if (r == null || r.sku != sku || string.IsNullOrEmpty(r.purchaseId)) continue;
+                var lot = lots.Find(l => l.receipt.id == r.purchaseId);
+                if (lot == null || lot.remaining <= 0) return false;
+                lot.remaining--;
+            }
+            foreach (var r in stock.reservations)
+            {
+                if (r == null || r.sku != sku || !string.IsNullOrEmpty(r.purchaseId)) continue;
+                var lot = lots.Find(l => l.remaining > 0);
+                if (lot == null) return false;
+                lot.remaining--;
+            }
+            return true;
+        }
+
+        static void AddReceipt(TwoNightState s, string id, ClinicSupplyProduct p, int count, int unitPrice, string purchaseId)
+        {
+            bool refund = purchaseId != null;
+            int amount = unitPrice * count * (refund ? 1 : -1);
             TwoNightRun.Post(s, id, amount, (refund ? "配件退货 · " : "配件采购 · ") + p.Name + " × " + count, s.night);
             s.supplies.receipts.Add(new ClinicSupplyReceipt { id = id, sku = p.Id, quantity = count,
-                unitPrice = p.Price, night = s.night, refund = refund });
+                unitPrice = unitPrice, night = s.night, refund = refund, purchaseId = purchaseId });
+            s.supplies.Revision++;
         }
 
         // Checkpoint audit connects every stock movement to exactly one cash transaction and customer allocation.
@@ -182,12 +274,14 @@ namespace BorderRepair.TwoNight
             }
             if (!s.unifiedClinic || s.customerTrades == null || s.supplies.receipts == null || s.supplies.reservations == null)
             { errors.Add("Invalid supply history"); return; }
+            var ledger = new Queue<TwoNightTransaction>();
             var ids = new HashSet<string>();
             var units = new Dictionary<string, long>();
             long cash = s.startingCash;
             foreach (var t in s.transactions)
             {
                 if (t == null) continue;
+                if (IsReceipt(t.id)) ledger.Enqueue(t);
                 cash += t.amount;
                 if (cash < 0 || cash > int.MaxValue) errors.Add("Supply cash chronology invalid");
             }
@@ -199,15 +293,17 @@ namespace BorderRepair.TwoNight
                     !ValidRequest(r.id.Substring(ReceiptPrefix.Length, 32)) ||
                     r.id != ReceiptPrefix + Guid.ParseExact(r.id.Substring(ReceiptPrefix.Length, 32), "N").ToString("N") + "-" + r.sku ||
                     !ids.Add(r.id) || r.quantity < 1 ||
-                    r.quantity > MaxPerPurchase || r.unitPrice != p.Price || r.night != 1)
+                    r.quantity > MaxPerPurchase || r.unitPrice <= 0 || r.night != 1)
                 { errors.Add("Invalid supply receipt"); continue; }
-                var t = s.transactions.Find(a => a != null && a.id == r.id);
-                if (t == null || t.amount != (r.refund ? 1 : -1) * r.unitPrice * r.quantity || t.night != r.night)
+                var t = ledger.Count > 0 ? ledger.Dequeue() : null;
+                // The receipt records the price at checkout, even after the catalog is repriced.
+                long bookedAmount = (r.refund ? 1L : -1L) * r.unitPrice * r.quantity;
+                if (t == null || t.id != r.id || t.amount != bookedAmount || t.night != r.night)
                     errors.Add("Supply cash receipt mismatch");
                 units[p.Id] += r.refund ? -r.quantity : r.quantity;
                 if (units[p.Id] < 0) errors.Add("Supply refund exceeds purchases");
             }
-            if (s.transactions.FindAll(t => t != null && IsReceipt(t.id)).Count != ids.Count)
+            if (ledger.Count != 0)
                 errors.Add("Unmatched supply cash entry");
             var cases = new HashSet<string>();
             foreach (var r in s.supplies.reservations)
@@ -219,6 +315,9 @@ namespace BorderRepair.TwoNight
                 units[r.sku]--;
             }
             foreach (var count in units.Values) if (count < 0 || count > MaxStock) errors.Add("Invalid supply stock total");
+            if (errors.Count == 0)
+                foreach (var product in products)
+                    if (!TryGetLots(s.supplies, product.Id, out _)) errors.Add("Invalid supply purchase lot");
             foreach (var trade in s.customerTrades)
                 if (trade != null && !trade.returnedUnpaid && !trade.noPartUsed && trade.state == ClinicTradeState.Delivered && !cases.Contains(trade.caseId))
                     errors.Add("Delivered order missing consumed part");

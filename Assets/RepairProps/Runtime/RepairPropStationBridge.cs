@@ -14,11 +14,9 @@ namespace BorderRepair.RepairProps
     public sealed class RepairPropStationBridge : MonoBehaviour
     {
         [SerializeField] bool showContextPanel = true;
-        static readonly Dictionary<ItemScanner, RepairPropStationBridge> owners = new Dictionary<ItemScanner, RepairPropStationBridge>();
         RepairStationController station;
         RepairPropFlow flow;
         string selectedTarget;
-        bool wasSuppressed;
         bool attached;
         public RepairPropBenchPresentation BenchPresentation { get; private set; }
         public RepairPropContextPanel ContextPanel { get; private set; }
@@ -47,7 +45,7 @@ namespace BorderRepair.RepairProps
                     || station.View == null || !station.View.isActiveAndEnabled
                     || station.Inspector.ViewCamera == null || !station.Inspector.ViewCamera.isActiveAndEnabled
                     || station.Session != flow.Session || station.Session.CurrentCase != flow.Definition.repairCase
-                    || flow.Completed || station.Session.Stage != RepairStage.Inspect || station.InputLocked || station.CleaningActive)
+                    || flow.Completed || station.Session.Stage != RepairStage.Inspect || station.InputLocked || station.BenchInputOccupied)
                     return false;
                 var item = station.Inspector.CurrentItem;
                 return item != null && (transform == item.transform || transform.IsChildOf(item.transform));
@@ -55,8 +53,7 @@ namespace BorderRepair.RepairProps
         }
         public bool ContextPanelVisible => showContextPanel && CanInteract;
         public RepairPropTestJournal TestJournal { get; private set; }
-        // Presentation only: the same ownership checks as CanInteract, except that appearance editing's temporary
-        // CleaningActive claim keeps the workspace on screen. Commands still require CanInteract.
+        // Keep the workspace visible during cleaning and painting. Commands still require CanInteract.
         public bool WorkspaceVisible
         {
             get
@@ -100,10 +97,7 @@ namespace BorderRepair.RepairProps
             TestJournal = new RepairPropTestJournal(flow);
             selectedTarget = flow.Definition.rootObjectName;
             EnsurePickingColliders();
-            wasSuppressed = owners.TryGetValue(station.Scanner, out var previousOwner)
-                ? previousOwner.wasSuppressed : station.Scanner.InteractionSuppressed;
-            owners[station.Scanner] = this;
-            station.Scanner.InteractionSuppressed = true;
+            station.Scanner.SuppressInput(this, true);
             station.Inspector.Clicked += OnInspectorClicked;
             flow.Feedback += OnFeedback;
             attached = true;
@@ -391,11 +385,7 @@ namespace BorderRepair.RepairProps
             if (!attached || station == null) return;
             station.Inspector.Clicked -= OnInspectorClicked;
             flow.Feedback -= OnFeedback;
-            if (station.Scanner != null && owners.TryGetValue(station.Scanner, out var owner) && owner == this)
-            {
-                station.Scanner.InteractionSuppressed = wasSuppressed;
-                owners.Remove(station.Scanner);
-            }
+            if (station.Scanner != null) station.Scanner.SuppressInput(this, false);
         }
     }
 }

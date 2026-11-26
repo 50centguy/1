@@ -132,9 +132,9 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
             AssertUnavailable();
             Do("fixture.disconnect");
             yield return Until(() => controller.Available, "Power-off plus disconnected fixture must enable assembled shells.");
-            Station.CleaningActive = true;
+            Assert.That(Station.TryClaimBench(this, BenchInputMode.Cleaning), Is.True);
             Assert.That(controller.SetMode(CosmeticMode.Spray), Is.False, "Existing cleaning ownership must exclude cosmetics.");
-            Station.CleaningActive = false;
+            Station.ReleaseBench(this);
             Station.SelectTool(null);
             session.SetScanMode(true);
             bool reserved = Station.Inspector.LeftPointerReserved;
@@ -148,7 +148,8 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
             foreach (var mode in new[] { CosmeticMode.Spray, CosmeticMode.Decal, CosmeticMode.Replace })
             {
                 Assert.That(controller.SetMode(mode), Is.True);
-                Assert.That(Station.CleaningActive, Is.True);
+                Assert.That(Station.BenchMode, Is.EqualTo(BenchInputMode.Cosmetics));
+                Assert.That(Station.CleaningActive, Is.False);
                 Assert.That(Station.Inspector.LeftPointerReserved, Is.True);
                 Assert.That(Station.Scanner.InteractionSuppressed, Is.True);
                 Assert.That(Station.Scanner.ShowScannedTint, Is.False);

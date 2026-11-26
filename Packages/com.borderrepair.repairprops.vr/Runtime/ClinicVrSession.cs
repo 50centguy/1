@@ -36,7 +36,7 @@ namespace BorderRepair.RepairProps.VR
             clinic.Station.Inspector.CurrentItem == ActiveFlow.gameObject &&
             VrSafetyPolicy.CanWork(clinic.ConsoleOpen && clinic.TradeState == ClinicTradeState.InRepair,
                 clinic.Carrying, ActiveFlow.Session == clinic.Station.Session,
-                clinic.Station.InputLocked || clinic.Station.CleaningActive, ActiveFlow.Completed,
+                clinic.Station.InputLocked || clinic.Station.BenchInputOccupied, ActiveFlow.Completed,
                 Vector3.Distance(origin.Camera.transform.position, clinic.WorkAnchor.position));
 
         readonly Dictionary<Behaviour, bool> desktopStates = new Dictionary<Behaviour, bool>();

@@ -36,7 +36,7 @@ namespace BorderRepair.RepairProps
         Vector3 basePosition, axisSelf, centerSelf;
         Quaternion baseRotation;
         float travel;
-        bool moves, reservedBefore, reserving, blockedPress, wasHeld;
+        bool moves, reserving, blockedPress, wasHeld;
         int ticksPlayed;
         float flashUntil, lastScrub, pulse, nextDeny;
         string lastMessage;
@@ -329,8 +329,9 @@ namespace BorderRepair.RepairProps
         {
             var inspector = owner != null && owner.Station != null ? owner.Station.Inspector : null;
             if (inspector == null) return;
-            if (on && !reserving) { reservedBefore = inspector.LeftPointerReserved; inspector.LeftPointerReserved = true; reserving = true; }
-            else if (!on && reserving) { inspector.LeftPointerReserved = reservedBefore; reserving = false; }
+            if (reserving == on) return;
+            inspector.ReserveLeftPointer(this, on);
+            reserving = on;
         }
 
         Vector2 ToScreen(Vector3 world)

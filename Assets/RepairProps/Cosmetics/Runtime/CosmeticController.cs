@@ -30,11 +30,11 @@ namespace BorderRepair.RepairProps.Cosmetics
             Flow.Session!=null && Flow.Session==Clinic.Station.Session && !Flow.Completed &&
             Flow.Session.Stage==RepairStage.Inspect && Clinic.Station.Inspector.CurrentItem==Flow.gameObject &&
             Clinic.ConsoleOpen && Clinic.TradeState==ClinicTradeState.InRepair && !Clinic.Carrying &&
-            !Clinic.Station.InputLocked && !Clinic.Counter.DialogueVisible &&
+            !Clinic.Station.InputLocked && Clinic.Station.CanClaimBench(this) && !Clinic.Counter.DialogueVisible &&
             Flow.GetState("power")==0 && Flow.GetState("fixture")==0 && Flow.IsAssembled &&
             (IsVR ? VrGate!=null&&VrGate() : Clinic.Station.Inspector.isActiveAndEnabled && Clinic.Station.Inspector.InteractionEnabled);
         CosmeticPanel desktopPanel;
-        bool oldReserved,oldSuppression,oldTint,oldScan,claimed;
+        bool oldTint,oldScan,claimed;
         float nextStamp;
         bool heldPreviously;
         bool waitForRelease;
@@ -98,23 +98,21 @@ namespace BorderRepair.RepairProps.Cosmetics
         public bool SetMode(CosmeticMode mode)
         {
             if(mode==Mode) return true;
-            if(mode!=CosmeticMode.Off && (!Available || Clinic.Station.CleaningActive&&!claimed)) return false;
+            if(mode!=CosmeticMode.Off && !Available) return false;
             Item?.EndStroke();heldPreviously=false;waitForRelease=true;
             var station=Clinic!=null ? Clinic.Station : null;
             if(Mode==CosmeticMode.Off && mode!=CosmeticMode.Off && station!=null)
             {
-                oldReserved=station.Inspector.LeftPointerReserved;
-                oldSuppression=station.Scanner.InteractionSuppressed;
                 oldTint=station.Scanner.ShowScannedTint;
                 oldScan=station.Session.ScanModeActive;
-                station.SelectTool(null);station.Session.SetScanMode(false);
-                station.CleaningActive=true;station.Inspector.LeftPointerReserved=true;
-                station.Scanner.InteractionSuppressed=true;station.Scanner.ShowScannedTint=false;claimed=true;
+                if (!station.TryClaimBench(this, BenchInputMode.Cosmetics)) return false;
+                station.Session.SetScanMode(false);
+                station.Scanner.ShowScannedTint=false;claimed=true;
             }
             if(mode==CosmeticMode.Off && station!=null && claimed)
             {
-                station.CleaningActive=false;station.Inspector.LeftPointerReserved=oldReserved;
-                station.Scanner.InteractionSuppressed=oldSuppression;station.Scanner.ShowScannedTint=oldTint;
+                station.ReleaseBench(this);
+                station.Scanner.ShowScannedTint=oldTint;
                 if(station.Session.Stage==RepairStage.Inspect) station.Session.SetScanMode(oldScan);
                 claimed=false;
             }

@@ -9,6 +9,8 @@ using UnityEngine;
 
 namespace BorderRepair
 {
+    public enum BenchInputMode { None, Cleaning, Cosmetics, Shop }
+
     /// <summary>把 RepairSession（流程）、ItemInspector/ItemScanner（交互）和 RepairUIView（显示）连接起来。</summary>
     public class RepairStationController : MonoBehaviour
     {
@@ -25,7 +27,37 @@ namespace BorderRepair
         public Tools.RepairToolAnimator ToolAnimator => toolAnimator;
         /// <summary>工具动画进行中：不接受新的零件单击、换工具和扫描切换，避免同一步被重复触发。</summary>
         public bool InputLocked => toolAnimator != null && toolAnimator.Busy;
-        public bool CleaningActive { get; set; }
+        object benchOwner;
+        public BenchInputMode BenchMode { get; private set; }
+        public bool BenchInputOccupied => BenchMode != BenchInputMode.None;
+        public bool CleaningActive => BenchMode == BenchInputMode.Cleaning;
+        public bool CanClaimBench(object owner) => owner != null && (benchOwner == null || benchOwner == owner);
+
+        public bool TryClaimBench(object owner, BenchInputMode mode)
+        {
+            if (mode == BenchInputMode.None || !CanClaimBench(owner)) return false;
+            if (benchOwner != null) return BenchMode == mode;
+            if (mode != BenchInputMode.Shop) SelectTool(null);
+            benchOwner = owner;
+            BenchMode = mode;
+            inspector.SetInputBlocked(owner, mode == BenchInputMode.Shop);
+            inspector.ReserveLeftPointer(owner, mode != BenchInputMode.Shop);
+            scanner.SuppressInput(owner, true);
+            return true;
+        }
+
+        public void ReleaseBench(object owner)
+        {
+            if (owner == null || benchOwner != owner) return;
+            if (inspector != null)
+            {
+                inspector.SetInputBlocked(owner, false);
+                inspector.ReserveLeftPointer(owner, false);
+            }
+            if (scanner != null) scanner.SuppressInput(owner, false);
+            benchOwner = null;
+            BenchMode = BenchInputMode.None;
+        }
         public ItemInspector Inspector => inspector;
         public ItemScanner Scanner => scanner;
         public RepairUIView View => view;
@@ -96,7 +128,7 @@ namespace BorderRepair
         void Update()
         {
             if (Session == null) return;
-            if (RepairInput.ToggleScanPressed && Session.Stage != RepairStage.Summary && !InputLocked && !CleaningActive) Session.ToggleScanMode();
+            if (RepairInput.ToggleScanPressed && Session.Stage != RepairStage.Summary && !InputLocked && !BenchInputOccupied) Session.ToggleScanMode();
             if (RepairInput.ResetViewPressed && inspector.InteractionEnabled) inspector.ResetView();
             view.SetTimer(Session.ShiftDuration, shift.targetDurationSeconds);
         }
@@ -110,7 +142,7 @@ namespace BorderRepair
         /// <summary>选择维修工具（null = 空手）。选工具时关闭扫描模式；两者互斥。</summary>
         public void SelectTool(RepairActionType? tool)
         {
-            if (Session == null || InputLocked || CleaningActive) return;
+            if (Session == null || InputLocked || BenchInputOccupied) return;
             if (tool.HasValue && Session.Stage != RepairStage.Inspect)
             {
                 view.ShowFeedback("接收物品后才能动手维修。", FeedbackKind.Warning);
@@ -134,7 +166,7 @@ namespace BorderRepair
         /// </summary>
         public bool ClickPoint(string pointId)
         {
-            if (Session == null || InputLocked || CleaningActive) return false;
+            if (Session == null || InputLocked || BenchInputOccupied) return false;
             if (!ActiveTool.HasValue)
             {
                 Session.ReportScan(pointId);

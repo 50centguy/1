@@ -1,8 +1,11 @@
+using System.Collections;
 using System.Collections.Generic;
+using BorderRepair.FirstOrder;
 using System.Linq;
 using BorderRepair.TwoNight;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace BorderRepair.RepairProps
@@ -36,30 +39,91 @@ namespace BorderRepair.RepairProps
         /// <summary>The desktop clinic the player left for the main menu; the menu's "back to the clinic" returns here.</summary>
         public static string ReturnScenePath { get; private set; }
 
-        /// <summary>True when the menu's "continue" into night 2 is bringing the player back to this clinic: that run
-        /// is kept instead of the scene's usual fresh start.</summary>
+        static string resumeClinic;
+        readonly List<Behaviour> pausedInputs = new List<Behaviour>();
+        FirstPersonWalker menuWalker;
+        System.Func<bool> menuCursorRequest;
+        bool visitingMenu, leavingMenu;
+        float playSpeed;
+        CursorLockMode playCursor;
+        bool playCursorVisible;
+
         public static bool Resuming(Scene scene) =>
-            ReturnScenePath != null && string.Equals(scene.path, ReturnScenePath, System.StringComparison.OrdinalIgnoreCase) &&
-            TwoNightRun.Current != null && TwoNightRun.Current.phase == TwoNightPhase.Night2Open;
+            scene.path == resumeClinic && TwoNightRun.Current?.phase == TwoNightPhase.Night2Open;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetHooks() { SceneManager.sceneLoaded -= OnSceneLoaded; Current = null; ReturnScenePath = null; }
+        static void ResetHooks()
+        {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            TwoNightMenu.LoadClinicVariant = null;
+            Current = null;
+            ReturnScenePath = resumeClinic = null;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        static void Install() => SceneManager.sceneLoaded += OnSceneLoaded;
+        static void Install()
+        {
+            SceneManager.sceneLoaded += OnSceneLoaded;
+            TwoNightMenu.LoadClinicVariant = LoadFromMenu;
+        }
+
+        static bool LoadFromMenu(bool checkpoint)
+        {
+            string path = ReturnScenePath;
+            if (checkpoint)
+            {
+                switch (TwoNightRun.Current.clinicOrigin)
+                {
+                    case ClinicOrigin.Berth04: path = Berth04Playable.EntryScene; break;
+                    case ClinicOrigin.RepairProps: path = ScenePath; break;
+                }
+            }
+            if (path == null || !CanLoad(path) || (path == Berth04Playable.EntryScene &&
+                (!CanLoad(Berth04Playable.PlayableClinicScene) || !CanLoad(Berth04Playable.DistrictScene)))) return false;
+
+            resumeClinic = checkpoint ? (path == Berth04Playable.EntryScene ? Berth04Playable.PlayableClinicScene : path) : null;
+            ReturnScenePath = null;
+            Return(path);
+            return true;
+        }
+
+        static bool CanLoad(string path)
+        {
+#if UNITY_EDITOR
+            return UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEditor.SceneAsset>(path) != null;
+#else
+            return Application.CanStreamedLevelBeLoaded(path);
+#endif
+        }
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            // The clinic menu always loads the main game's clinic scene by name. Coming from this desktop clinic, that
-            // load is switched off before any Start runs and this clinic is loaded instead (same run state).
-            if (ReturnScenePath != null && scene.name == TwoNightScenes.Clinic)
+            if (scene.name == TwoNightScenes.ClinicMenu && mode == LoadSceneMode.Additive && Current != null && Current.visitingMenu)
             {
-                foreach (var root in scene.GetRootGameObjects()) root.SetActive(false);
-                Return(ReturnScenePath);
+                // This visit adds only the menu UI. The clinic remains the active scene and keeps
+                // its cameras, listeners, lighting settings and URP renderer bindings throughout.
+                var roots = scene.GetRootGameObjects();
+                foreach (var root in roots)
+                {
+                    foreach (var camera in root.GetComponentsInChildren<Camera>()) camera.enabled = false;
+                    foreach (var listener in root.GetComponentsInChildren<AudioListener>()) listener.enabled = false;
+                }
+                var menu = roots.SelectMany(g => g.GetComponentsInChildren<TwoNightMenu>()).First();
+                var overlay = menu.NewButton.GetComponentInParent<Canvas>().rootCanvas;
+                overlay.sortingOrder = short.MaxValue;
+                TwoNightUi.Shade(overlay.transform, "MenuBackdrop", 1f).SetAsFirstSibling();
+                menu.OfferReturn(Current.ResumeOrder);
                 return;
             }
-            if (ReturnScenePath != null && scene.name != TwoNightScenes.ClinicMenu && !string.Equals(scene.path, ReturnScenePath, System.StringComparison.OrdinalIgnoreCase))
-                ReturnScenePath = null;   // the player went somewhere else on purpose
+            // Also support callers that load the shared clinic directly from its menu.
+            if (scene.name == TwoNightScenes.Clinic && ReturnScenePath != null && CanLoad(ReturnScenePath))
+            {
+                if (LoadFromMenu(TwoNightRun.Current?.phase == TwoNightPhase.Night2Open))
+                    return;
+            }
+            if (mode == LoadSceneMode.Single && scene.name != TwoNightScenes.ClinicMenu)
+                ReturnScenePath = null;
+            if (scene.path == resumeClinic) resumeClinic = null; // the clinic bootstrap has completed Awake
             if (!RepairBenchV2Runtime.IsClinicScene(scene.path)) return;
             if (UnityEngine.XR.XRSettings.isDeviceActive) return;
             var host = new GameObject("SystemLauncher (runtime only)");
@@ -166,19 +230,88 @@ namespace BorderRepair.RepairProps
 
         void OpenMainMenu()
         {
+            if (visitingMenu || director == null) return;
             Toggle(false);
-            ReturnScenePath = gameObject.scene.path;
-            if (directorMenu != null) directorMenu.onClick.Invoke();
+            RememberOrigin();
+            // Keep the repair session, its physical item and the street loaded for the return button.
+            visitingMenu = true;
+            playSpeed = Time.timeScale;
+            playCursor = Cursor.lockState;
+            playCursorVisible = Cursor.visible;
+            Time.timeScale = 0;
+            director.Station.Inspector.SetInputBlocked(this, true);
+            menuWalker = director.Robot.Flow.Rig.Walker;
+            menuCursorRequest = () => visitingMenu;
+            menuWalker?.CursorRequests.Add(menuCursorRequest);
+            PauseClinicInputs();
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            SceneManager.LoadScene(TwoNightScenes.ClinicMenu, LoadSceneMode.Additive);
+        }
+
+        void RememberOrigin()
+        {
+            ReturnScenePath = director?.State?.clinicOrigin == ClinicOrigin.Berth04
+                ? Berth04Playable.EntryScene : gameObject.scene.path;
+        }
+
+        void PauseClinicInputs()
+        {
+            // The menu owns pointer events. These clinic controls also poll the mouse or keyboard
+            // directly, independently of uGUI. Street interactions already check walker.Aiming.
+            foreach (var root in gameObject.scene.GetRootGameObjects())
+                foreach (var input in root.GetComponentsInChildren<MonoBehaviour>())
+                    if (input != null && input.isActiveAndEnabled &&
+                        (input is EventSystem || input is BaseInputModule || input is FirstOrderInput ||
+                         input is BorderRepair.Dock.Unit07DockInput || input is RepairStationController ||
+                         input is UnifiedClinicDirector || input is BorderRepair.Narrative.NarrativeHud ||
+                         input is ClinicAssistantRuntime || input is ClinicDevKeysRuntime || input is ClinicCallRuntime ||
+                         input is ClinicHelpRuntime || input is SurgeryPatientRuntime || input is SurgeryCloseupRuntime ||
+                         input is RepairPropGesture || input is ClinicCleaningController))
+                        pausedInputs.Add(input);
+            foreach (var input in pausedInputs) input.enabled = false;
+        }
+
+        void ResumeOrder()
+        {
+            if (leavingMenu || !visitingMenu) return;
+            leavingMenu = true;
+            StartCoroutine(CloseMenu());
+        }
+
+        IEnumerator CloseMenu()
+        {
+            // Leave the pointer-up dispatch before removing its EventSystem.
+            yield return null;
+            yield return SceneManager.UnloadSceneAsync(TwoNightScenes.ClinicMenu);
+            foreach (var input in pausedInputs)
+                if (input != null) input.enabled = true;
+            pausedInputs.Clear();
+            RestoreClockAndCursor();
+            leavingMenu = false;
+            ReturnScenePath = null;
+        }
+
+        void RestoreClockAndCursor()
+        {
+            if (director != null && director.Station != null && director.Station.Inspector != null)
+                director.Station.Inspector.SetInputBlocked(this, false);
+            visitingMenu = false;
+            if (menuWalker != null) menuWalker.CursorRequests.Remove(menuCursorRequest);
+            Time.timeScale = playSpeed;
+            Cursor.lockState = playCursor;
+            Cursor.visible = playCursorVisible;
         }
 
         void Update()
         {
+            if (visitingMenu) return;
             // Night 1 ends with "back to the main menu" on the robot director's end panel (built only once the robot
             // part of the night starts); its "continue" then returns here for night 2 instead of the main game's clinic.
             if (nightEnd == null && director != null && director.Robot != null && director.Robot.MenuButton != null)
             {
                 nightEnd = director.Robot.MenuButton;
-                nightEnd.onClick.AddListener(() => ReturnScenePath = gameObject.scene.path);
+                nightEnd.onClick.AddListener(RememberOrigin);
             }
             // The launcher follows the director's HUD: shown while that HUD is (the trade phases), hidden in the shop.
             bool hud = directorMenu == null || directorMenu.gameObject.activeInHierarchy;
@@ -219,6 +352,10 @@ namespace BorderRepair.RepairProps
             var img = r.gameObject.AddComponent<Image>(); img.color = RepairPropCyberStyle.Amber; img.raycastTarget = false;
         }
 
-        void OnDestroy() { if (Current == this) Current = null; }
+        void OnDestroy()
+        {
+            if (visitingMenu) RestoreClockAndCursor();
+            if (Current == this) Current = null;
+        }
     }
 }

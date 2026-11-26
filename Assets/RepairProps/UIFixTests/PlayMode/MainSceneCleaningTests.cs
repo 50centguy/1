@@ -168,11 +168,11 @@ namespace BorderRepair.RepairProps.UI.Tests
             var item = Station.Inspector.CurrentItem;
             Assert.That(item.GetComponentsInChildren<CleanableSurface>(true).All(s => s.Ready), Is.True);
             // Whoever else holds the bench's claim (appearance editing, the shop) keeps it.
-            Station.CleaningActive = true;
+            Assert.That(Station.TryClaimBench(this, BenchInputMode.Cosmetics), Is.True);
             Assert.That(cleaning.Available, Is.False);
             Assert.That(cleaning.SetCleaning(true), Is.False);
             Assert.That(cleaning.UnavailableReason, Does.Contain("外观"));
-            Station.CleaningActive = false;
+            Station.ReleaseBench(this);
             Assert.That(cleaning.Available, Is.True);
         }
 

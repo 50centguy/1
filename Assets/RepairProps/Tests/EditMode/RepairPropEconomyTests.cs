@@ -66,6 +66,44 @@ namespace BorderRepair.RepairProps.Tests
             var errors = new List<string>(); ClinicSupplies.Validate(state, errors);
             Assert.That(errors, Does.Contain("Invalid supply allocation"));
         }
+        [Test] public void MixedPriceRefundUsesUnallocatedPurchaseLotsAndCannotReplay()
+        {
+            Assert.That(ClinicSupplies.Purchase(state, Cart("rx-rf", 2), Id(), out _), Is.True);
+            var original = state.supplies.receipts.Single();
+            original.unitPrice = 9;
+            state.transactions.Single().amount = -18;
+            TwoNightRun.ReceiveCustomer(state, "repair-prop-receiver", 0, 75, 0);
+            Assert.That(ClinicSupplies.Reserve(state, "repair-prop-receiver", "rx-rf", out _), Is.True);
+            Assert.That(ClinicSupplies.Purchase(state, Cart(), Id(), out _), Is.True);
+            var current = state.supplies.receipts.Last();
+            string request = Id();
+            Assert.That(ClinicSupplies.Refund(state, "rx-rf", 2, request, out _), Is.True);
+            Assert.That(ClinicSupplies.Refund(state, "rx-rf", 2, request, out _), Is.False);
+            var refunds = state.supplies.receipts.Where(r => r.refund).ToArray();
+            Assert.That(refunds.Select(r => r.purchaseId), Is.EqualTo(new[] {original.id, current.id}));
+            Assert.That(refunds.Select(r => r.unitPrice), Is.EqualTo(new[] {9, current.unitPrice}));
+            Assert.That(state.Cash, Is.EqualTo(491));
+            Assert.That(ClinicSupplies.Release(state, "repair-prop-receiver"), Is.True);
+            Assert.That(ClinicSupplies.Refund(state, "rx-rf", 1, Id(), out _), Is.True);
+            Assert.That(state.Cash, Is.EqualTo(500));
+            var errors = new List<string>();
+            ClinicSupplies.Validate(state, errors);
+            Assert.That(errors, Is.Empty);
+            refunds[0].purchaseId = current.id;
+            ClinicSupplies.Validate(state, errors);
+            Assert.That(errors, Does.Contain("Invalid supply purchase lot"));
+        }
+        [Test] public void RefundMustFollowItsPurchaseInTheCashLedger()
+        {
+            Assert.That(ClinicSupplies.Purchase(state, Cart(), Id(), out _), Is.True);
+            Assert.That(ClinicSupplies.Refund(state, "rx-rf", 1, Id(), out _), Is.True);
+            var errors = new List<string>();
+            ClinicSupplies.Validate(state, errors);
+            Assert.That(errors, Is.Empty);
+            state.transactions.Reverse();
+            ClinicSupplies.Validate(state, errors);
+            Assert.That(errors, Does.Contain("Supply cash receipt mismatch"));
+        }
         [Test] public void RemovingSupplyBranchAndBorrowingFutureIncomeAreInvalid()
         {
             TwoNightRun.ReceiveCustomer(state, "repair-prop-receiver", 0, 75, 0);
@@ -137,10 +175,27 @@ namespace BorderRepair.RepairProps.Tests
                 Assert.That(ClinicSupplies.Allocated(state, policy.Sku), Is.EqualTo(1));
             }
         }
+        [TestCase(0)] [TestCase(-1)] [TestCase(int.MaxValue)]
+        public void InvalidReceiptPriceStillFailsWithMatchingIntLedger(int price)
+        {
+            Assert.That(ClinicSupplies.Purchase(state, Cart("rx-rf", 2), Id(), out _), Is.True);
+            state.supplies.receipts.Single().unitPrice = price;
+            state.transactions.Single().amount = unchecked(-2 * price);
+            var errors = new List<string>();
+            ClinicSupplies.Validate(state, errors);
+            Assert.That(errors, Does.Contain(price > 0 ? "Supply cash receipt mismatch" : "Invalid supply receipt"));
+        }
         [Test] public void SupplyCheckpointRoundTripAndTamperDetection()
         {
             state.customerQueueCount = 1;
             ClinicSupplies.Purchase(state, Cart("rx-rf", 2), Id(), out _);
+            // Reconstruct a previous catalog's purchase in the fixture without changing shared product data.
+            int currentPrice = ClinicSupplies.Find("rx-rf").Price;
+            int oldPrice = currentPrice + 5;
+            var priorReceipt = state.supplies.receipts.Single();
+            priorReceipt.unitPrice = oldPrice;
+            state.transactions.Single(t => t.id == priorReceipt.id).amount = -2 * oldPrice;
+            Assert.That(ClinicSupplies.Purchase(state, Cart(), Id(), out _), Is.True);
             TwoNightRun.ReceiveCustomer(state, "repair-prop-receiver", 0, 75, 0);
             ClinicSupplies.Reserve(state, "repair-prop-receiver", "rx-rf", out _);
             TwoNightRun.CompleteCustomerRepair(state, true, "repair-prop-receiver"); TwoNightRun.DeliverCustomer(state, "repair-prop-receiver");
@@ -154,9 +209,13 @@ namespace BorderRepair.RepairProps.Tests
                 TwoNightSave.OverrideDirectory = directory;
                 Assert.That(TwoNightSave.Write(state, out var reason), Is.True, reason);
                 var read = TwoNightSave.Read(); Assert.That(read.status, Is.EqualTo(SaveStatus.Ok), read.message);
-                Assert.That(read.state.Cash, Is.EqualTo(519));
-                Assert.That(ClinicSupplies.Available(read.state, "rx-rf"), Is.EqualTo(1));
+                Assert.That(read.state.Cash, Is.EqualTo(500 + 75 - 2 * oldPrice - currentPrice));
+                Assert.That(read.state.supplies.receipts.Select(r => r.unitPrice), Is.EqualTo(new[] { oldPrice, currentPrice }));
+                Assert.That(ClinicSupplies.Available(read.state, "rx-rf"), Is.EqualTo(2));
                 Assert.That(ClinicSupplies.Consumed(read.state, "rx-rf"), Is.EqualTo(1));
+                read.state.supplies.receipts[0].unitPrice++;
+                File.WriteAllText(TwoNightSave.FilePath, JsonUtility.ToJson(read.state));
+                Assert.That(TwoNightSave.Read().status, Is.EqualTo(SaveStatus.Corrupt));
                 state.supplies.receipts[0].quantity++;
                 Assert.That(TwoNightSave.Write(state, out _), Is.False);
             }

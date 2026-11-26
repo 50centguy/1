@@ -37,7 +37,14 @@ namespace BorderRepair.RepairProps
         CanvasScaler scaler;
         ClinicDeviceView device;
         RectTransform deviceScreen;
-        UnityEngine.Rect screenRect;
+        readonly Vector3[] screenCorners = new Vector3[4];
+        (int width, int height, Matrix4x4 view, Matrix4x4 projection, UnityEngine.Rect pixels,
+            Matrix4x4 glass, UnityEngine.Rect rect) lastProjection;
+        GameObject portraitPlaceholder;
+        readonly Dictionary<string, int> displayedCart = new Dictionary<string, int>();
+        (TwoNightState state, ClinicSupplyState stock, int stockRevision, int entries, int openingCash,
+            int rent, int due, bool unified, ClinicCustomerTrade trade, int fee, string sku) lastData;
+        public int DataRefreshCount { get; private set; }
         readonly List<ProductRow> rows = new List<ProductRow>();
         readonly List<Button> tabs = new List<Button>();
         int tab, ledgerCount = -1, receiptCount = -1;
@@ -105,6 +112,7 @@ namespace BorderRepair.RepairProps
             VendorPortrait = portrait.gameObject.AddComponent<RawImage>(); VendorPortrait.color = new Color(1, 1, 1, 0); VendorPortrait.raycastTarget = false;
             var placeholder = Label(dealer, "NO\nFEED", 14, 10, -10, 120, 150, RepairPropCyberStyle.AmberFaint, mono); placeholder.alignment = TextAnchor.MiddleCenter;
             placeholder.name = "PortraitPlaceholder";
+            portraitPlaceholder = placeholder.gameObject;
             Label(dealer, "ジ\nャ\nン\nク\n商\n会", 13, 140, -8, 50, 156, Rule, kana).alignment = TextAnchor.UpperCenter;
             vendorLine = Label(dealer, "“现货，现结，不问来路。”", 12, 10, -166, 180, 50, Dim);
 
@@ -141,12 +149,18 @@ namespace BorderRepair.RepairProps
             stamp.gameObject.SetActive(false);
 
             owner.Changed += Refresh;
-            ShowTab(0); Refresh();
+            ShowTab(0);
         }
         public void ShowTab(int value)
         {
             tab = Mathf.Clamp(value, 0, 2);
             BuildRows();
+            for (int i = 0; i < tabs.Count; i++)
+            {
+                tabs[i].targetGraphic.color = tab == i ? Selected : ButtonBg;
+                RepairPropCyberStyle.SetFrame(tabs[i], tab == i ? Hot : Rule);
+                tabs[i].GetComponentInChildren<Text>().color = tab == i ? Color.black : Ink;
+            }
             Refresh();
         }
         void BuildRows()
@@ -205,11 +219,29 @@ namespace BorderRepair.RepairProps
         int Quantity(string id) => owner.Cart.TryGetValue(id, out int q) ? q : 0;
         public void Refresh()
         {
-            if (owner == null || shade == null || owner.State == null) return;
-            Device(owner.IsOpen);
-            // Nothing on the glass while the view is still gliding toward the screen.
-            shade.SetActive(owner.IsOpen && (device == null || OnScreen));
-            if (!owner.IsOpen) { receiptCount = -1; return; }
+            if (owner == null || shade == null) return;
+            if (!owner.IsOpen)
+            {
+                Device(false);
+                VendorPortrait.texture = null;
+                VendorPortrait.color = Color.clear;
+                portraitPlaceholder.SetActive(true);
+                shade.SetActive(false);
+                stamp.gameObject.SetActive(false);
+                stampAt = -10;
+                receiptCount = -1;
+                lastProjection = default;
+                return;
+            }
+            PresentDevice();
+            RefreshData(true);
+        }
+
+        void PresentDevice()
+        {
+            Device(true);
+            bool visible = device == null || OnScreen;
+            if (shade.activeSelf != visible) shade.SetActive(visible);
             if (OnScreen) FitToScreen();
             else
             {
@@ -218,24 +250,33 @@ namespace BorderRepair.RepairProps
                 float scale = Mathf.Min(1, (canvasRect.rect.width - 32) / 1060, (canvasRect.rect.height - 32) / 620);
                 window.localScale = Vector3.one * Mathf.Max(.4f, scale);
             }
-            balance.text = owner.State.Cash.ToString("N0");
-            var recommended = ClinicSupplies.Find(owner.RecommendedSku);
-            var trade = owner.State.ActiveTrade;
+        }
+
+        void RefreshData(bool force)
+        {
+            var state = owner.State;
+            if (state == null) return;
+            var trade = state.ActiveTrade;
+            var skuForOrder = owner.RecommendedSku;
+            var data = (state, state.supplies, state.supplies?.Revision ?? 0, state.transactions.Count,
+                state.startingCash, state.rent, state.rentDueNight, state.unifiedClinic, trade, trade?.income ?? 0, skuForOrder);
+            if (!force && data == lastData && CartUnchanged()) return;
+            displayedCart.Clear();
+            foreach (var entry in owner.Cart) displayedCart.Add(entry.Key, entry.Value);
+            if (tab == 2 && (ledgerCount != state.transactions.Count || lastData.state != state || lastData.openingCash != state.startingCash))
+                BuildRows();
+            lastData = data;
+            DataRefreshCount++;
+            balance.text = state.Cash.ToString("N0");
+            var recommended = ClinicSupplies.Find(skuForOrder);
             context.text = recommended != null && trade != null ? "本单兼容：" + recommended.Name + "　配件 " + recommended.Price +
                 " / 维修费 " + trade.income + " / 预计毛利 " + (trade.income - recommended.Price) : "城区配件行 · 即时入库 · 当面结清";
-            for (int i = 0; i < tabs.Count; i++)
-            {
-                tabs[i].targetGraphic.color = tab == i ? Selected : ButtonBg;
-                RepairPropCyberStyle.SetFrame(tabs[i], tab == i ? Hot : Rule);
-                tabs[i].GetComponentInChildren<Text>().color = tab == i ? Color.black : Ink;
-            }
-            if (tab == 2 && ledgerCount != owner.State.transactions.Count) BuildRows();
             foreach (var row in rows)
             {
                 string sku = row.product.Id;
                 int available = ClinicSupplies.Available(owner.State, sku), allocated = ClinicSupplies.Allocated(owner.State, sku);
                 row.stock.text = "AVL " + available.ToString("00") + "  INS " + allocated.ToString("00") + "\nOUT " + ClinicSupplies.Consumed(owner.State, sku).ToString("00");
-                bool fit = sku == owner.RecommendedSku;
+                bool fit = sku == skuForOrder;
                 row.compatible.color = fit ? Hot : Dim;
                 row.compatible.text = (fit ? "▶ 本单兼容　" : "") + row.product.Compatibility;
                 row.frame.color = fit ? Hot : Rule;
@@ -269,6 +310,15 @@ namespace BorderRepair.RepairProps
             }
             receiptCount = receipts;
         }
+        // Cart is also exposed to callers that can change its contents without SetQuantity.
+        bool CartUnchanged()
+        {
+            if (displayedCart.Count != owner.Cart.Count) return false;
+            foreach (var entry in owner.Cart)
+                if (!displayedCart.TryGetValue(entry.Key, out int quantity) || quantity != entry.Value) return false;
+            return true;
+        }
+
         // Puts the program on (or takes it off) a physical screen. The view glides to the screen first; then the screen
         // "boots" and the program is drawn on a camera-space canvas right in front of the device camera, fitted to the
         // screen's projected rectangle, so a tilted glass or a deep bezel can never hide part of it.
@@ -288,14 +338,9 @@ namespace BorderRepair.RepairProps
             if (on && device != null && !OnScreen && device.Arrived)
             {
                 var view = device.Camera;
-                var corners = new Vector3[4];
-                deviceScreen.GetWorldCorners(corners);
-                var min = new Vector2(float.MaxValue, float.MaxValue); var max = new Vector2(float.MinValue, float.MinValue);
-                foreach (var c in corners) { Vector2 p = view.WorldToScreenPoint(c); min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
                 deviceScreen.gameObject.SetActive(false);   // the program replaces the device's own readout
                 canvas.renderMode = RenderMode.WorldSpace;
                 canvas.worldCamera = view;
-                screenRect = UnityEngine.Rect.MinMaxRect(min.x, min.y, max.x, max.y);
                 Textures(false);
                 return;
             }
@@ -316,31 +361,33 @@ namespace BorderRepair.RepairProps
         }
 
         // The canvas is a sheet 10 cm in front of the device camera covering its whole view (720 units high, like the
-        // overlay), placed here every frame; shade = the screen's glass (its projected rectangle), window fitted inside.
+        // overlay). Refit when the view or glass changes, including a Game view resize.
         void FitToScreen()
         {
             var host = (RectTransform)canvas.transform;
             var eye = canvas.worldCamera;
-            if (eye != null)
-            {
-                const float distance = .1f;
-                float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
-                float height = 2f * distance * Mathf.Tan(eye.fieldOfView * .5f * Mathf.Deg2Rad);
-                host.sizeDelta = new Vector2(720f * aspect, 720f);
-                host.localScale = Vector3.one * (height / 720f);
-                host.SetPositionAndRotation(eye.transform.position + eye.transform.forward * distance, eye.transform.rotation);
-            }
+            if (eye == null || deviceScreen == null) return;
+            var projection = (Screen.width, Screen.height, eye.worldToCameraMatrix, eye.projectionMatrix, eye.pixelRect,
+                deviceScreen.localToWorldMatrix, deviceScreen.rect);
+            if (lastProjection.Equals(projection)) return;
+            lastProjection = projection;
+
+            const float distance = .1f;
+            float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+            float height = 2f * distance * Mathf.Tan(eye.fieldOfView * .5f * Mathf.Deg2Rad);
+            host.sizeDelta = new Vector2(720f * aspect, 720f);
+            host.localScale = Vector3.one * (height / 720f);
+            host.SetPositionAndRotation(eye.transform.position + eye.transform.forward * distance, eye.transform.rotation);
             float toCanvas = 720f / Mathf.Max(1, Screen.height);
-            // Re-projected every frame: the game view (and so the projection) can change while the program is open.
-            var view = canvas.worldCamera;
-            if (view != null && deviceScreen != null)
+            deviceScreen.GetWorldCorners(screenCorners);
+            var min = new Vector2(float.MaxValue, float.MaxValue); var max = new Vector2(float.MinValue, float.MinValue);
+            foreach (var corner in screenCorners)
             {
-                var corners = new Vector3[4];
-                deviceScreen.GetWorldCorners(corners);
-                var min = new Vector2(float.MaxValue, float.MaxValue); var max = new Vector2(float.MinValue, float.MinValue);
-                foreach (var c in corners) { Vector2 p = view.WorldToScreenPoint(c); min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
-                screenRect = UnityEngine.Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+                Vector2 p = eye.WorldToScreenPoint(corner);
+                min = Vector2.Min(min, p);
+                max = Vector2.Max(max, p);
             }
+            var screenRect = UnityEngine.Rect.MinMaxRect(min.x, min.y, max.x, max.y);
             var shadeRect = (RectTransform)shade.transform;
             shadeRect.anchorMin = shadeRect.anchorMax = Vector2.zero;
             shadeRect.pivot = new Vector2(.5f, .5f);
@@ -358,20 +405,22 @@ namespace BorderRepair.RepairProps
 
         void Update()
         {
-            if (owner != null && owner.IsOpen)
+            if (owner == null || !owner.IsOpen || stamp == null) return;
+            if (global::BorderRepair.Controls.EscapeRouter.Pressed(global::BorderRepair.Controls.EscapeRouter.Layer.Shop))
             {
-                if (global::BorderRepair.Controls.EscapeRouter.Pressed(global::BorderRepair.Controls.EscapeRouter.Layer.Shop)) owner.Close();
+                owner.Close();
+                return;
             }
-            if (stamp == null) return;
+            PresentDevice();
+            RefreshData(false);
             // The dealer on the line while the terminal is open (live portrait from the NPC studio when present).
-            var npcs = owner != null && owner.IsOpen ? ClinicNpcRuntime.Current : null;
+            var npcs = ClinicNpcRuntime.Current;
             var feed = npcs != null ? npcs.Portrait("Gen") : null;
             VendorPortrait.texture = feed;
             VendorPortrait.color = feed != null ? new Color(1f, .93f, .82f, 1) : new Color(1, 1, 1, 0);
-            var placeholder = VendorPortrait.transform.parent.Find("PortraitPlaceholder");
-            if (placeholder != null && placeholder.gameObject.activeSelf != (feed == null)) placeholder.gameObject.SetActive(feed == null);
+            if (portraitPlaceholder.activeSelf != (feed == null)) portraitPlaceholder.SetActive(feed == null);
             float age = Time.unscaledTime - stampAt;
-            bool show = owner != null && owner.IsOpen && age < 1.6f;
+            bool show = age < 1.6f;
             if (stamp.gameObject.activeSelf != show) stamp.gameObject.SetActive(show);
             if (show) stamp.localScale = Vector3.one * Mathf.Lerp(1.6f, 1f, HudMotion.EaseOut(age / .12f));
         }

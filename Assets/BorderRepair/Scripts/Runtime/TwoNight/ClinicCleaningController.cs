@@ -73,7 +73,7 @@ namespace BorderRepair.TwoNight
             Clinic.Station != null && Clinic.Station.Session != null && Clinic.Station.Session.Stage == RepairStage.Inspect &&
             Clinic.Station.Inspector.isActiveAndEnabled && Clinic.Station.Inspector.InteractionEnabled &&
             !Clinic.Station.InputLocked && !Clinic.Counter.DialogueVisible && surfaces.Length > 0 &&
-            (Cleaning || !Clinic.Station.CleaningActive);   // appearance editing and the shop hold the same claim
+            Clinic.Station.CanClaimBench(this);
 
         /// <summary>现在不能清洁的原因；能清洁时为 null。</summary>
         public string UnavailableReason
@@ -86,7 +86,7 @@ namespace BorderRepair.TwoNight
                 if (Clinic.Counter.DialogueVisible) return "先听完顾客说话。";
                 if (Clinic.Station.Session == null || Clinic.Station.Session.Stage != RepairStage.Inspect) return "只有检查阶段才能清洁。";
                 if (Clinic.Station.InputLocked) return "工具正在动作，等它结束。";
-                if (Clinic.Station.CleaningActive) return "外观编辑或商店还开着，先关掉。";
+                if (!Clinic.Station.CanClaimBench(this)) return "外观编辑或商店还开着，先关掉。";
                 return "现在不能清洁。";
             }
         }
@@ -191,13 +191,11 @@ namespace BorderRepair.TwoNight
             {
                 previousScan = station.Session.ScanModeActive;
                 previousScannedTint = station.Scanner.ShowScannedTint;
-                station.SelectTool(null);
+                if (!station.TryClaimBench(this, BenchInputMode.Cleaning)) return false;
                 station.Session.SetScanMode(false);
             }
             Cleaning = value; stroke = false; previousSurface = null;
-            station.CleaningActive = value;
-            station.Inspector.LeftPointerReserved = value;
-            station.Scanner.InteractionSuppressed = value;
+            if (!value) station.ReleaseBench(this);
             station.Scanner.ShowScannedTint = value ? false : previousScannedTint;
             foreach (var surface in surfaces) if (surface != null) surface.SetProbeEnabled(value);
             foreach (var occluder in occluders) if (occluder != null) occluder.SetProbeEnabled(value);

@@ -146,7 +146,7 @@ namespace BorderRepair.RepairProps
             {
                 if (flow.Completed) return new Result(false, "这件已经修好，等它回到交件台。");
                 var station = clinic.Station;
-                if (station.CleaningActive) return new Result(false, "外观编辑或清洁工具还开着，先关掉。");
+                if (station.BenchInputOccupied) return new Result(false, "采购、涂装或清洁正在占用维修台，先关掉。");
                 if (station.InputLocked) return new Result(false, "工具正在动作，等它结束。");
                 return new Result(false, "维修台现在不接受操作。");
             }

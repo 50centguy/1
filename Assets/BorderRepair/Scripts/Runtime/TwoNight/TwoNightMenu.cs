@@ -28,6 +28,19 @@ namespace BorderRepair.TwoNight
         public Text StatusText => status;
         public SaveLoadResult LastRead { get; private set; }
 
+        // Optional clinic variants can load their own scene set directly from either menu.
+        public static Func<bool, bool> LoadClinicVariant;
+        public Button ReturnButton { get; private set; }
+
+        public void OfferReturn(UnityEngine.Events.UnityAction resume)
+        {
+            if (ReturnButton == null)
+                ReturnButton = TwoNightUi.Button(NewButton.transform.parent, "ReturnToOrder", "返回当前工单",
+                    font, new Vector2(40, -434), new Vector2(300, 42), resume, true);
+            var note = NewButton.transform.parent.Find("Note") as RectTransform;
+            if (note != null) note.anchoredPosition = new Vector2(370, -450);
+        }
+
         Text status;
         GameObject confirm;
 
@@ -74,6 +87,7 @@ namespace BorderRepair.TwoNight
         public void NewGame()
         {
             TwoNightRun.NewGame(economy, unifiedClinic);
+            if (unifiedClinic && LoadClinicVariant?.Invoke(false) == true) return;
             SceneManager.LoadScene(unifiedClinic ? TwoNightScenes.Clinic : TwoNightScenes.Counter);
         }
 
@@ -86,6 +100,7 @@ namespace BorderRepair.TwoNight
             if (unifiedClinic) { r.state.unifiedClinic = true; r.state.communicatorTrade = ClinicTradeState.Delivered; }
             TwoNightRun.Set(r.state);
             if (!TwoNightRun.BeginNight2(r.state)) { status.text = "存档阶段不对，不能继续。"; return; }
+            if (r.state.unifiedClinic && LoadClinicVariant?.Invoke(true) == true) return;
             SceneManager.LoadScene(unifiedClinic || r.state.unifiedClinic ? TwoNightScenes.Clinic : TwoNightScenes.Robot);
         }
 

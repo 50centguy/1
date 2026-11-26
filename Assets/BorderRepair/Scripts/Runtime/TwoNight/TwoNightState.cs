@@ -52,6 +52,8 @@ namespace BorderRepair.TwoNight
         }
     }
 
+    public enum ClinicOrigin { Default, RepairProps, Berth04 }
+
     /// <summary>两晚切片的全部进度（也是存档内容，JsonUtility 序列化）。</summary>
     [Serializable]
     public class TwoNightState
@@ -76,6 +78,8 @@ namespace BorderRepair.TwoNight
         public bool communicatorAmountsRecorded;
         // Missing fields in version-1 legacy checkpoints retain their legacy defaults.
         public bool unifiedClinic;
+        // Older checkpoints have no origin and retain the menu's original routing.
+        public ClinicOrigin clinicOrigin;
         public ClinicTradeState communicatorTrade;
         public int customerQueueCount = 1;
         public List<ClinicCustomerTrade> customerTrades = new List<ClinicCustomerTrade>();

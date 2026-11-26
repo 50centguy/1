@@ -327,7 +327,7 @@ namespace BorderRepair.RepairProps
         RepairBenchProp TakeProp(PropCommand next)
         {
             var bench = RepairBenchV2Runtime.Current;
-            if (bench == null || next == null || !owner.NeedsTool(next) || owner.Station.CleaningActive) return null;
+            if (bench == null || next == null || !owner.NeedsTool(next) || owner.Station.BenchInputOccupied) return null;
             if (owner.ContextPanel != null && owner.ContextPanel.BatchButtonFor(next.id) != null) return null;
             foreach (var prop in bench.Props)
                 if (prop.Kind == RepairBenchPropKind.Tool && !prop.IsCleaner && !prop.IsPainter && prop.Tool == next.tool && !prop.InHand) return prop;
@@ -821,7 +821,7 @@ namespace BorderRepair.RepairProps
             // With what: the step needs a tool the hand does not hold, so that tool is marked in the tray.
             TrayCallouts = 0;
             ToolToTake = null;
-            if (bench != null && next != null && owner.NeedsTool(next) && !owner.Station.CleaningActive
+            if (bench != null && next != null && owner.NeedsTool(next) && !owner.Station.BenchInputOccupied
                 && (owner.ContextPanel == null || owner.ContextPanel.BatchButtonFor(next.id) == null))
                 foreach (var prop in bench.Props)
                 {

@@ -265,13 +265,12 @@ namespace BorderRepair.RepairProps
             bool atBench = bridge != null && bridge.WorkspaceVisible;
             foreach (var prop in props)
                 // Nothing is in hand while the cleaning tool, the paint brush or the parts terminal has the hands
-                // (they all hold station.CleaningActive and clear the tool, which would otherwise read as the loupe).
                 // The cleaner is the tool in hand exactly while cleaning.
                 // The paint can stands out while the appearance editor is open.
                 if (prop.Kind == RepairBenchPropKind.Tool)
                     prop.SetSelected(atBench && (prop.IsCleaner ? Cleaning && cleaning.Method == prop.Method
                         : prop.IsPainter ? bridge.ContextPanel != null && bridge.ContextPanel.AppearanceOpen
-                        : !station.CleaningActive && bridge.ShownTool == prop.Tool));
+                        : !station.BenchInputOccupied && bridge.ShownTool == prop.Tool));
             DriveHand(bridge, atBench, station);
             TrayKeys(bridge, atBench, station);
             if (crt != null && Time.unscaledTime >= nextCrt)
@@ -312,7 +311,7 @@ namespace BorderRepair.RepairProps
         {
             RepairBenchProp held = null;
             if (atBench && Cleaning) held = props.FirstOrDefault(p => p.IsCleaner && p.Method == cleaning.Method) ?? props.FirstOrDefault(p => p.IsCleaner);
-            else if (atBench && !station.CleaningActive && bridge.ShownTool.HasValue)
+            else if (atBench && !station.BenchInputOccupied && bridge.ShownTool.HasValue)
                 held = props.FirstOrDefault(p => p.Kind == RepairBenchPropKind.Tool && !p.IsCleaner && !p.IsPainter && p.Tool == bridge.ShownTool);
             foreach (var prop in props) if (prop.Kind == RepairBenchPropKind.Tool && prop != held) prop.PutBack();
             HeldTool = held;

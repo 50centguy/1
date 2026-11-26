@@ -18,9 +18,7 @@ namespace BorderRepair.RepairProps
         public readonly Dictionary<string, int> Cart = new Dictionary<string, int>();
         public event Action Changed;
         string requestId = Guid.NewGuid().ToString("N");
-        bool oldInteraction, oldCleaning;
         Func<bool> cursorRequest;
-        RepairPropShopPanel panel;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
@@ -43,8 +41,7 @@ namespace BorderRepair.RepairProps
             if (Clinic == null) { enabled = false; return; }
             cursorRequest = () => IsOpen;
             Clinic.Robot.Flow.Rig.Walker?.CursorRequests.Add(cursorRequest);
-            panel = gameObject.AddComponent<RepairPropShopPanel>();
-            panel.Initialize(this);
+            gameObject.AddComponent<RepairPropShopPanel>().Initialize(this);
         }
         public static void TryBind(RepairPropFlow flow)
         {
@@ -59,23 +56,20 @@ namespace BorderRepair.RepairProps
             get
             {
                 var item = Clinic != null ? Clinic.Station.Inspector.CurrentItem : null;
-                var flow = item != null ? item.GetComponent<RepairPropFlow>() : null;
-                return flow != null ? RepairPropSupplyPolicy.SkuFor(flow.Definition.kind) : null;
+                return item != null && item.TryGetComponent<RepairPropFlow>(out var flow) && flow.Definition != null
+                    ? RepairPropSupplyPolicy.SkuFor(flow.Definition.kind) : null;
             }
         }
         public bool CanOpen => Clinic != null && Clinic.Initialized && State?.supplies != null &&
             State.phase == TwoNightPhase.Night1Counter && !Clinic.Carrying && !Clinic.Counter.DialogueVisible &&
             !Clinic.Counter.LedgerVisible && !Clinic.Counter.RetryVisible && !Clinic.Station.InputLocked &&
-            (!Clinic.Station.CleaningActive || IsOpen);
+            Clinic.Station.CanClaimBench(this);
         public bool Open()
         {
             if (IsOpen) return true;
             if (!CanOpen) return false;
             var station = Clinic.Station;
-            oldInteraction = station.Inspector.InteractionEnabled;
-            oldCleaning = station.CleaningActive;
-            station.CleaningActive = true;
-            station.Inspector.InteractionEnabled = false;
+            if (!station.TryClaimBench(this, BenchInputMode.Shop)) return false;
             IsOpen = true;
             Message = "";
             Changed?.Invoke();
@@ -87,8 +81,7 @@ namespace BorderRepair.RepairProps
             IsOpen = false;
             if (Clinic != null && Clinic.Station != null)
             {
-                Clinic.Station.CleaningActive = oldCleaning;
-                Clinic.Station.Inspector.InteractionEnabled = oldInteraction;
+                Clinic.Station.ReleaseBench(this);
             }
             Changed?.Invoke();
         }
@@ -96,6 +89,8 @@ namespace BorderRepair.RepairProps
         {
             if (ClinicSupplies.Find(sku) == null) return;
             quantity = Mathf.Clamp(quantity, 0, ClinicSupplies.MaxPerPurchase);
+            Cart.TryGetValue(sku, out int previous);
+            if (previous == quantity && Message.Length == 0) return;
             if (quantity == 0) Cart.Remove(sku); else Cart[sku] = quantity;
             requestId = Guid.NewGuid().ToString("N"); Message = ""; Changed?.Invoke();
         }
@@ -118,7 +113,6 @@ namespace BorderRepair.RepairProps
         void Update()
         {
             if (IsOpen && (State == null || State.phase != TwoNightPhase.Night1Counter || Clinic.Carrying)) Close();
-            panel?.Refresh();
         }
         void OnDisable() => Close();
         void OnDestroy()

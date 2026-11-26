@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BorderRepair.Controls;
 using UnityEngine;
 
@@ -35,9 +36,20 @@ namespace BorderRepair.Inspection
         /// <summary>未拖动的一次左键单击（屏幕坐标）。</summary>
         public event Action<Vector2> Clicked;
 
-        public bool InteractionEnabled { get; set; }
+        readonly HashSet<object> inputBlocks = new HashSet<object>();
+        readonly HashSet<object> pointerOwners = new HashSet<object>();
+        bool stageAllowsInteraction;
+        public bool InteractionEnabled { get => stageAllowsInteraction && inputBlocks.Count == 0; set => stageAllowsInteraction = value; }
+        public void SetInputBlocked(object owner, bool blocked)
+        {
+            if (blocked) inputBlocks.Add(owner); else inputBlocks.Remove(owner);
+        }
         /// <summary>清洁等连续工具占用左键时，只允许右键旋转；不会在松开左键时触发扫描。</summary>
-        public bool LeftPointerReserved { get; set; }
+        public bool LeftPointerReserved => pointerOwners.Count > 0;
+        public void ReserveLeftPointer(object owner, bool reserve)
+        {
+            if (reserve) pointerOwners.Add(owner); else pointerOwners.Remove(owner);
+        }
         public GameObject CurrentItem { get; private set; }
         public float ItemRadius { get; private set; } = 0.2f;
         public float MinDistance { get; private set; }

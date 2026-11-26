@@ -868,7 +868,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(launcher != null, Is.True);
             launcher.Toggle(true);
             launcher.MenuEntry.onClick.Invoke();
-            yield return Until(() => SceneManager.GetActiveScene().name == TwoNightScenes.ClinicMenu, "The clinic menu opens.");
+            yield return Until(() => SceneManager.GetSceneByName(TwoNightScenes.ClinicMenu).isLoaded, "The clinic menu opens.");
             Assert.That(RepairPropLauncher.ReturnScenePath, Is.EqualTo(ScenePath));
             // What the menu's continue / new game does: load the clinic scene by name.
             SceneManager.LoadScene(TwoNightScenes.Clinic);

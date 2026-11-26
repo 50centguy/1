@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
   Unity 测试运行器 (ASCII only)
   用法:
@@ -44,18 +44,11 @@ if (-not $unity) { throw 'Unity.exe not found under Unity Hub.' }
 
 if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
 
-$stamp      = Get-Date -Format 'yyyyMMdd-HHmmss'
-$safeFilter = ($Filter -replace '[^A-Za-z0-9_\-]', '_')
+$stamp      = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+$safeFilter = ($Filter.Substring(0, [Math]::Min(64,$Filter.Length)) -replace '[^A-Za-z0-9_\-]', '_')
 if (-not $safeFilter) { $safeFilter = 'All' }
 $logFile    = Join-Path $LogDir ("test-{0}-{1}-{2}.log" -f $Platform, $safeFilter, $stamp)
 $resFile    = Join-Path $LogDir ("test-{0}-{1}-{2}.xml" -f $Platform, $safeFilter, $stamp)
-
-# --- 清理残留锁 ---
-$lock = Join-Path $projectPath 'Temp\UnityLockfile'
-if (Test-Path $lock) {
-    try { Remove-Item $lock -Force -ErrorAction Stop; Write-Host '[lock] removed stale UnityLockfile' }
-    catch { Write-Host '[lock] could not remove (Unity may be open): ' + $_.Exception.Message }
-}
 
 $unityArgs = @(
     '-batchmode'
@@ -67,13 +60,10 @@ $unityArgs = @(
 )
 # PlayMode capture tests need a real graphics device; only EditMode is safe without one.
 if ($Platform -eq 'EditMode') { $unityArgs += '-nographics' }
-# Unity treats the value after -testFilter as ONE group name, so a comma list never matches.
-# Each class therefore gets its own -testFilter pair.
 if ($Filter) {
-    foreach ($one in ($Filter -split ',')) {
-        $name = $one.Trim()
-        if ($name) { $unityArgs += @('-testFilter', $name) }
-    }
+    $names = @($Filter -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (!$names.Count) { throw 'Specify at least one test name.' }
+    $unityArgs += @('-testFilter', ($names -join ';'))
 }
 
 $filterLabel = '<all>'
@@ -82,7 +72,7 @@ Write-Host ('[run] {0} filter={1}' -f $Platform, $filterLabel)
 Write-Host ('[log] {0}' -f $logFile)
 
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$p  = Start-Process -FilePath $unity -ArgumentList $unityArgs -PassThru -NoNewWindow
+$p  = Start-Process -FilePath $unity -ArgumentList ($unityArgs | ForEach-Object { '"' + $_ + '"' }) -PassThru -WindowStyle Hidden
 $p.WaitForExit()
 $sw.Stop()
 
@@ -108,10 +98,13 @@ if (Test-Path $resFile) {
                 }
             }
         }
-        if (-not $KeepResults) { }
+        if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+        if ($run.result -ne 'Passed' -or [int]$run.passed -lt 1) { exit 1 }
+        exit 0
     } catch {
         Write-Host ('[result] parse failed: {0}' -f $_.Exception.Message)
         Write-Host ('[result] raw file: {0}' -f $resFile)
+        exit 1
     }
 } else {
     Write-Host '[result] NO RESULT XML - tests likely did not run'
@@ -120,3 +113,6 @@ if (Test-Path $resFile) {
         Get-Content $logFile -Encoding UTF8 -Tail 60 | ForEach-Object { Write-Host ('  ' + $_) }
     }
 }
+
+if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+exit 1
