@@ -24,6 +24,8 @@ namespace BorderRepair.RepairProps
         public RepairPropGesture Gesture { get; private set; }
         /// <summary>Stickers, tags and tape on this item (clinic bench only); null elsewhere.</summary>
         public RepairPropLabels Labels { get; private set; }
+        /// <summary>The signal receiver's screen and buttons (receiver only, in play); null otherwise.</summary>
+        public ReceiverFace Face { get; private set; }
         public RepairStationController Station => station;
         public string SelectedTarget => selectedTarget;
         /// <summary>The part last looked at closely and when (unscaled time): the visor plays its analysis on it.</summary>
@@ -110,6 +112,11 @@ namespace BorderRepair.RepairProps
                 Labels = gameObject.AddComponent<RepairPropLabels>();
                 Labels.Initialize(this);
             }
+            if (Application.isPlaying && flow.Definition.kind == RepairPropKind.Receiver)
+            {
+                Face = gameObject.AddComponent<ReceiverFace>();
+                Face.Initialize(this);
+            }
             if (Application.isPlaying && showContextPanel)
             {
                 var ui = new GameObject("RepairPropPanel_Runtime");
@@ -156,6 +163,8 @@ namespace BorderRepair.RepairProps
             }
             // A sticker or tag on the item comes off (or goes back) by hand, whatever tool is held.
             if (Labels != null && Labels.Click(screen)) return;
+            // The receiver's own buttons press whatever is in the hand.
+            if (Face != null && Face.Click(screen)) return;
             string parkedTarget = null;
             if (Physics.Raycast(ray, out var hit, 10, ~0, QueryTriggerInteraction.Ignore))
             {
