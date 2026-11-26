@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace BorderRepair.RepairProps
 {
-    public enum RepairBenchPropKind { Tool, Lamp, Drawer, Door, Terminal }
+    public enum RepairBenchPropKind { Tool, Lamp, Drawer, Door, Terminal, Manual }
 
     // One clickable thing on the V2 repair bench. Tools hand their repair tool to the station through the bridge's
     // guarded tool selection (the station stays the only authority on the active tool); the lamp, drawers and cabinet
@@ -144,6 +144,7 @@ namespace BorderRepair.RepairProps
                     case RepairBenchPropKind.Tool: return label + (painter ? " · 点击打开 / 收起外观涂装" : cleaner ? " · 点击拿起，按住左键清理" : hasTool ? " · 点击拿起" : " · 点击换成空手检查");
                     case RepairBenchPropKind.Lamp: return "台灯 · 点击" + (LampOn ? "关灯" : "开灯");
                     case RepairBenchPropKind.Terminal: return label + " · 点击采购配件";
+                    case RepairBenchPropKind.Manual: return label + " · 点击打开";
                     case RepairBenchPropKind.Drawer: return label + " · 点击" + (open ? "关上" : "拉开");
                     default: return label + " · 点击" + (open ? "关上" : "打开");
                 }
@@ -174,6 +175,9 @@ namespace BorderRepair.RepairProps
                         return;
                     }
                     bridge.SelectToolFromPanel(Tool);
+                    break;
+                case RepairBenchPropKind.Manual:
+                    GetComponentInParent<ReceiverServiceManual>()?.OpenAtBench(bridge);
                     break;
                 case RepairBenchPropKind.Lamp:
                     if (lampLight != null) lampLight.enabled = !lampLight.enabled;

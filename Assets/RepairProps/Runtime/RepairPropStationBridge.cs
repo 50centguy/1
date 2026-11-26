@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BorderRepair.Core;
 using BorderRepair.Data;
 using BorderRepair.Inspection;
@@ -166,7 +167,10 @@ namespace BorderRepair.RepairProps
             // The receiver's own buttons press whatever is in the hand.
             if (Face != null && Face.Click(screen)) return;
             string parkedTarget = null;
-            if (Physics.Raycast(ray, out var hit, 10, ~0, QueryTriggerInteraction.Ignore))
+            // The walking body stays where it stood when the bench opened: with the camera drawn back it can be in the way.
+            var hit = Physics.RaycastAll(ray, 10, ~0, QueryTriggerInteraction.Ignore).Where(h => !(h.collider is CharacterController))
+                .OrderBy(h => h.distance).FirstOrDefault();
+            if (hit.collider != null)
             {
                 var parked = hit.transform.GetComponentInParent<RepairPropParkedPart>();
                 if (parked != null && parked.Owner == flow) parkedTarget = parked.Target;

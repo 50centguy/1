@@ -67,6 +67,7 @@ namespace BorderRepair.RepairProps
         public bool FixtureLinkLamp => fixtureLedLink != null && fixtureLedLink.enabled;
 
         public GameObject Bench => bench;
+        public ReceiverServiceManual Manual { get; private set; }
         public int StaticRenderers { get; private set; }
         public IReadOnlyList<RepairBenchProp> Props => props;
         /// <summary>The tools as they lie in the tray, left to right on screen: the order of their number keys (null until
@@ -128,6 +129,13 @@ namespace BorderRepair.RepairProps
             StaticRenderers = V2StaticBatch.Combine(bench, t => t.GetComponent<RepairBenchProp>() != null
                 || t.name.StartsWith("BV2_Tool_Meter_Probe", StringComparison.Ordinal)
                 || t.name.StartsWith("BV2_Fixture_Needle", StringComparison.Ordinal) || t == koi || t == catArm);
+            // The work order's service manual: a printed copy on the B1 bench, the same reader behind the visor button.
+            if (string.Equals(gameObject.scene.path, PlayableClinicPath, StringComparison.OrdinalIgnoreCase))
+            {
+                Manual = bench.AddComponent<ReceiverServiceManual>();
+                if (Manual.Install(reference.position, front)) props.Add(Manual.DeskProp);
+                else { Destroy(Manual); Manual = null; }
+            }
         }
 
         void HideOldBench()
@@ -259,10 +267,12 @@ namespace BorderRepair.RepairProps
             if (cleaning == null) cleaning = FindFirstObjectByType<ClinicCleaningController>();
             // The cleaning tool is in the tray here, so its on-screen bar is not needed.
             if (cleaning != null && !cleaning.ControlsHidden && props.Any(p => p.IsCleaner)) cleaning.ControlsHidden = true;
+            if (Manual != null) Manual.BindClinic(clinic);
             var station = clinic != null ? clinic.Station : null;
             var item = station != null && station.Inspector != null ? station.Inspector.CurrentItem : null;
             var bridge = item != null ? item.GetComponent<RepairPropStationBridge>() : null;
             bool atBench = bridge != null && bridge.WorkspaceVisible;
+            if (Manual != null) Manual.TrackBenchTime(atBench ? bridge : null);
             foreach (var prop in props)
                 // Nothing is in hand while the cleaning tool, the paint brush or the parts terminal has the hands
                 // The cleaner is the tool in hand exactly while cleaning.
@@ -271,7 +281,7 @@ namespace BorderRepair.RepairProps
                     prop.SetSelected(atBench && (prop.IsCleaner ? Cleaning && cleaning.Method == prop.Method
                         : prop.IsPainter ? bridge.ContextPanel != null && bridge.ContextPanel.AppearanceOpen
                         : !station.BenchInputOccupied && bridge.ShownTool == prop.Tool));
-            DriveHand(bridge, atBench, station);
+            DriveHand(bridge, atBench && (Manual == null || !Manual.ReaderOpen), station);
             TrayKeys(bridge, atBench, station);
             if (crt != null && Time.unscaledTime >= nextCrt)
             {
@@ -292,7 +302,7 @@ namespace BorderRepair.RepairProps
         // the tool exactly as a click on it does.
         void TrayKeys(RepairPropStationBridge bridge, bool atBench, RepairStationController station)
         {
-            if (!atBench) return;
+            if (!atBench || Manual != null && Manual.ReaderOpen) return;
             var camera = station.Inspector.ViewCamera;
             if (trayOrder == null && HeldTool == null && camera != null)
             {

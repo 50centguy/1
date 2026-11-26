@@ -77,6 +77,8 @@ namespace BorderRepair.RepairProps
         /// <summary>The tray tool marked "take this" because the step needs it and the hand holds something else.</summary>
         public RepairBenchProp ToolToTake { get; private set; }
         BorderRepair.TwoNight.ClinicCleaningController cleaning;
+        Button manualButton;
+        Text manualCaption;
         public string HintText => hint != null ? hint.text : "";
         public string NextTarget { get; private set; }
         public bool Showing => canvas != null && canvas.enabled;
@@ -111,6 +113,12 @@ namespace BorderRepair.RepairProps
             ticker.lineSpacing = 1.1f;
             HudMotion.TypeOn(hint, 220);
             BuildHeader();
+            manualButton = ReceiverServiceManual.CreateVisorButton(root, owner);
+            if (manualButton != null)
+            {
+                host.AddComponent<GraphicRaycaster>();
+                manualCaption = manualButton.GetComponentInChildren<Text>();
+            }
         }
 
         // ---------- the eye's path: what to do (the step header), where (a trace to the part), with what (the tool to take) ----------
@@ -417,6 +425,11 @@ namespace BorderRepair.RepairProps
             string id, chip, main, sub;
             if (cleaningNow) { id = "clean"; chip = "清洁中"; main = "已清除 " + cleaning.Progress.ToString("P0") + "　手上 " + BorderRepair.TwoNight.ClinicCleaningController.MethodLabel(cleaning.Method);
                 sub = cleaning.Advice ?? "吹尘刷 · 灰尘　溶剂瓶 · 血迹油污　刮刀 · 胶痕　右键放下"; }
+            else if (next != null && next.kind == PropCommandKind.Measure && owner.Gesture != null && owner.Gesture.Current == next)
+            {
+                id = "probing." + next.id; chip = "测量中"; main = next.label;
+                sub = "将红表笔拖到当前测点，松开后读取结果";
+            }
             else if (next != null)
             {
                 var node = d.FindNode(next.target);
@@ -639,6 +652,14 @@ namespace BorderRepair.RepairProps
             bool show = owner != null && owner.WorkspaceVisible && owner.Station != null && owner.Station.Inspector.ViewCamera != null
                 && (owner.ContextPanel == null || !owner.ContextPanel.AppearanceOpen);
             canvas.enabled = show;
+            if (manualButton != null)
+            {
+                manualButton.interactable = ReceiverServiceManual.CanUseAtBench(owner);
+                var manual = RepairBenchV2Runtime.Current?.Manual;
+                bool hasNote = manualButton.interactable && manual != null && manual.HasBenchNote(owner) && !manual.ReaderOpen;
+                var edition = ServiceManualEdition.For(owner.Flow.Definition.kind);
+                manualCaption.text = hasNote ? edition.HintCaption : edition.Caption;
+            }
             if (show) Draw();
             // The short HUD drops the visor's decorative read-outs; the tutorial's own card replaces the guide band.
             bool readouts = !RepairPropWorkspaceLayout.Compact, guide = !GuideHidden;
@@ -710,7 +731,10 @@ namespace BorderRepair.RepairProps
             }
 
             // Suggested next step: pulsing amber marks on its target, a callout with the command and the tool to use.
-            var next = RepairPropWorkflowStatus.NextCommand(flow);
+            // While a probe is live, the measurement under way is the step: the header and the marks follow it.
+            var probe = owner.Gesture?.Current;
+            bool measuring = probe != null && probe.kind == PropCommandKind.Measure;
+            var next = measuring ? probe : RepairPropWorkflowStatus.NextCommand(flow);
             NextTarget = next?.target;
             if (next != null && Project(camera, next.target, scale, out var nextRect))
             {
@@ -846,7 +870,7 @@ namespace BorderRepair.RepairProps
             // Bottom hint, centred over the free view (left of the panel): the suggested step and its tool when there
             // is one, otherwise the flow's first blocker.
             // When a batch in the panel carries the suggested step, the hint names the batch (one click does the run).
-            var batch = next != null && owner.ContextPanel != null ? owner.ContextPanel.BatchButtonFor(next.id) : null;
+            var batch = !measuring && next != null && owner.ContextPanel != null ? owner.ContextPanel.BatchButtonFor(next.id) : null;
             string step = batch != null ? batch.GetComponentInChildren<Text>().text + "（批量）" : next != null ? next.label : null;
             hint.text = "提示 // " + (next != null ? "下一步 " + step + (batch != null || !owner.NeedsTool(next) ? ""
                 : "（工具：" + RepairActionText.Label(next.tool).Replace(" ", "") + "）") : RepairPropWorkflowStatus.NextStep(flow));

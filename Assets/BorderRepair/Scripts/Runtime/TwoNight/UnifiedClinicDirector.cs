@@ -63,6 +63,11 @@ namespace BorderRepair.TwoNight
         public bool ConsoleOpen { get; private set; }
         public string LastMessage { get; private set; }
         public bool RoomWalking => !ConsoleOpen && flow.Rig.Walking;
+        public Camera RoomCamera => roomCamera;
+        public float WalkingReach => flow.Rig.Walker != null ? flow.Rig.Walker.Reach : 0f;
+        // Walking with the crosshair up and no counter window or text field taking the pointer.
+        public bool CanAimAtWorkSurface => RoomWalking && flow.Rig.Walker != null && flow.Rig.Walker.Aiming &&
+            !counter.LedgerVisible && !counter.RetryVisible && !counter.DialogueVisible && !FirstOrderInput.TextInputFocused;
         /// <summary>手上拿着从收件台接收的物件（还没放到维修台）。</summary>
         public bool Carrying => carried != null;
         public GameObject CarriedItem => carried;

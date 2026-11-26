@@ -475,8 +475,11 @@ namespace BorderRepair.RepairProps
 
         void Speak(float now)
         {
-            // A call has this corner; and during the guided first order the lesson card is the one voice on screen.
-            bool onCall = ClinicCallRuntime.Current != null && ClinicCallRuntime.Current.Active
+            // The call, tutorial and the open or pinned service manual can all claim this corner.
+            var manual = RepairBenchV2Runtime.Current?.Manual;
+            bool referenceVisible = manual != null && manual.gameObject.scene == gameObject.scene &&
+                (manual.ReaderOpen || manual.PointPinned);
+            bool onCall = referenceVisible || ClinicCallRuntime.Current != null && ClinicCallRuntime.Current.Active
                 || ClinicTutorialRuntime.Current != null && ClinicTutorialRuntime.Current.Running;
             if (onCall && card.gameObject.activeSelf)
             {

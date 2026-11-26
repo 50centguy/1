@@ -87,7 +87,7 @@ namespace BorderRepair.RepairProps
         {
             b.Root("MC_MemoryCartridge", "MC_DataCore");
             b.Test("read", "只读识别与数据块一致性测试", true,
-                "识别间歇中断，可读数据块仍保留原身份，接口触点存在损伤。",
+                "识别间歇中断；已读出的数据块与原身份一致。",
                 "多次识别与只读一致性验证通过，未复制、写入或格式化内容。", true);
             // Blender +Z becomes Unity +Y; Blender -X becomes Unity +X under the delivered axis conversion.
             b.Cover("MC_TopCover", "MC_CoverScrew_", new Vector3(0, 0.025f, 0));
@@ -105,7 +105,7 @@ namespace BorderRepair.RepairProps
             b.Test("no_load", "空载输出与电池检查", false,
                 "空载检查未通过，请保留密封电池盒。", "电池电量正常，空载输出正常。");
             b.Test("load", "标准模拟负载测试", true,
-                "电池电量正常，但标准模拟负载下输出掉压，请检修输出模块。",
+                "空载时输出稳定；接入标准模拟负载后，输出电压下降。",
                 "标准模拟负载下输出稳定，输出告警解除。");
             b.Cover("PS_LeftServiceCover", "PS_CoverScrew_", new Vector3(-0.06f, 0, 0));
             b.Fixed("PS_SealedBatteryCassette", "PS_Interior/PS_SealedBatteryCassette", true);
@@ -126,7 +126,7 @@ namespace BorderRepair.RepairProps
             b.Test("identity", "只读核对身份与记忆条目一致性", false,
                 "原身份不一致，请保留原记忆核心。", "原身份与记忆条目一致，录音内容保持私密。", true);
             b.Test("wake", "唤醒按键响应测试", true,
-                "唤醒脉冲中断，原身份仍保留，请检查唤醒模块的腐蚀痕迹。",
+                "按下唤醒键后脉冲中断，原身份记录仍可读取。",
                 "唤醒响应稳定，未播放录音。", false, 3);
             b.Cover("OM_RearCover", "OM_CoverScrew_", new Vector3(0, 0, -0.03f));
             b.Fixed("OM_MemoryCore", "OM_Interior/OM_MainBoard/OM_MemoryCore", true);

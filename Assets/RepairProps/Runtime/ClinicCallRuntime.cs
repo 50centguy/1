@@ -330,6 +330,8 @@ namespace BorderRepair.RepairProps
             if (now - lastHangup < 20f) return;
             // Nothing rings during the guided first order; the calls it held back come in once it is over.
             if (ClinicTutorialRuntime.Current != null && ClinicTutorialRuntime.Current.Running) return;
+            // Let the player finish the page. Eligible calls will ring after the reader closes.
+            if (RepairBenchV2Runtime.Current?.Manual?.ReaderOpen == true) return;
             // Calls ring in file order: the first whose trigger holds and has not played this run.
             foreach (var c in Calls)
                 if (!string.IsNullOrWhiteSpace(c.trigger) && !played.Contains(c.id) && DialogueCondition.Evaluate(c.trigger, new World(this, now)) && Begin(c.id)) return;
