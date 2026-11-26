@@ -15,6 +15,7 @@ namespace BorderRepair.RepairProps
         [SerializeField] Transform head, eye, front;
         Renderer headRenderer;
         MaterialPropertyBlock block;
+        internal RinFacePerformance FacePerformance { get; private set; }
         Quaternion headRest;
         Vector3 bodyScale;
         float blinkUntil, nextBlink, nextMouth, seed;
@@ -28,6 +29,7 @@ namespace BorderRepair.RepairProps
         public Transform Eye => eye;
         /// <summary>World point the head turns toward (null: look ahead).</summary>
         public Vector3? LookTarget { get; set; }
+        internal Transform HandlingLookTarget { get; set; }
         /// <summary>While true the mouth flaps.</summary>
         public bool Talking { get; set; }
         public bool Walking => path.Count > 0;
@@ -43,6 +45,7 @@ namespace BorderRepair.RepairProps
         {
             headRenderer = head != null ? head.GetComponent<Renderer>() : null;
             block = new MaterialPropertyBlock();
+            if (npcName == "Rin") FacePerformance = RinFacePerformance.FindOn(this);
             headRest = head != null ? head.localRotation : Quaternion.identity;
             bodyScale = transform.localScale;
             seed = Random.value * 10f;
@@ -85,7 +88,7 @@ namespace BorderRepair.RepairProps
             {
                 var target = path.Peek();
                 var to = target - transform.position; to.y = 0;
-                float step = 1.0f * Time.deltaTime;
+                float step = (npcName == "Rin" ? RinWalkCycle.Speed : 1f) * Time.deltaTime;
                 if (to.magnitude <= step) { transform.position = new Vector3(target.x, transform.position.y, target.z); path.Dequeue(); if (path.Count == 0) Face(standFacing); }
                 else
                 {
@@ -97,7 +100,7 @@ namespace BorderRepair.RepairProps
             }
             else walkPhase = Mathf.MoveTowards(walkPhase, Mathf.Round(walkPhase / Mathf.PI) * Mathf.PI, Time.deltaTime * 4f);
             // Breathing (and a step bob while walking) as a scale on the body; heads ride along.
-            float breathe = 1 + .006f * Mathf.Sin(t * 1.7f + seed) + .012f * Mathf.Abs(Mathf.Sin(walkPhase));
+            float breathe = 1 + .006f * Mathf.Sin(t * 1.7f + seed) + (npcName == "Rin" ? 0f : .012f * Mathf.Abs(Mathf.Sin(walkPhase)));
             transform.localScale = new Vector3(bodyScale.x, bodyScale.y * breathe, bodyScale.z);
 
             if (head != null)
@@ -108,12 +111,16 @@ namespace BorderRepair.RepairProps
                 var side = Vector3.Cross(Vector3.up, forward).normalized;
                 var world = Quaternion.AngleAxis(3f * Mathf.Sin(t * .37f + seed), Vector3.up) * Quaternion.AngleAxis(1.5f * Mathf.Sin(t * .7f + seed), side)
                     * (parent.rotation * headRest);
-                if (LookTarget.HasValue)
+                var gaze = HandlingLookTarget != null ? HandlingLookTarget.position :
+                    (npcName == "Rin" && Walking ? null : LookTarget);
+                if (gaze.HasValue)
                 {
-                    var dir = LookTarget.Value - head.position;
+                    var dir = gaze.Value - head.position;
                     var flat = new Vector3(dir.x, 0, dir.z);
                     float yaw = Mathf.Clamp(Vector3.SignedAngle(forward, flat, Vector3.up), -55, 55);
-                    float pitch = Mathf.Clamp(Mathf.Atan2(dir.y, flat.magnitude) * Mathf.Rad2Deg, -22, 18);
+                    // Keep the eyes visible under the helmet brim while inspecting the tray.
+                    float downLimit = HandlingLookTarget != null ? -13f : -22f;
+                    float pitch = Mathf.Clamp(Mathf.Atan2(dir.y, flat.magnitude) * Mathf.Rad2Deg, downLimit, 18f);
                     world = Quaternion.AngleAxis(yaw, Vector3.up) * Quaternion.AngleAxis(-pitch, side) * world;
                 }
                 if (Talking) world = Quaternion.AngleAxis(2.2f * Mathf.Sin(t * 5.3f), side) * world;
@@ -126,6 +133,11 @@ namespace BorderRepair.RepairProps
             bool open = mouthOpen;
             if (Talking) { if (t >= nextMouth) { open = !mouthOpen || Random.value < .3f; nextMouth = t + Random.Range(.07f, .15f); } }
             else open = false;
+            if (FacePerformance != null)
+            {
+                float phase = Mathf.Clamp01((blinkUntil - t) / .12f);
+                FacePerformance.Tick(Mathf.SmoothStep(0f, 1f, Mathf.Min(phase * 2f, (1f - phase) * 3f)));
+            }
             if (closed != eyesClosed || open != mouthOpen || !applied) Apply(closed, open);
         }
 

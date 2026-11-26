@@ -35,7 +35,8 @@ namespace BorderRepair.RepairProps
         readonly Dictionary<string, Booth> booths = new Dictionary<string, Booth>();
         readonly List<Light> studioLights = new List<Light>();
         UnifiedClinicDirector clinic;
-        ClinicNpc customer, leaving;
+        ClinicNpc customer, leaving, collecting;
+        const string RinWaiting = "Rin (waiting for receiver)";
         string customerKey;
         float nextCheck;
 
@@ -64,6 +65,7 @@ namespace BorderRepair.RepairProps
             if (prefab == null) return null;
             var go = Instantiate(prefab, parent);
             go.name = "NPC_" + name;
+            if (name == "Rin") go.AddComponent<RinWalkCycle>();
             return go.GetComponent<ClinicNpc>();
         }
 
@@ -92,7 +94,47 @@ namespace BorderRepair.RepairProps
             }
         }
 
-        void Start() => clinic = FindObjectsByType<UnifiedClinicDirector>(FindObjectsSortMode.None).FirstOrDefault(c => c.gameObject.scene == gameObject.scene);
+        void Start()
+        {
+            clinic = FindObjectsByType<UnifiedClinicDirector>(FindObjectsSortMode.None).FirstOrDefault(c => c.gameObject.scene == gameObject.scene);
+            if (clinic != null) clinic.ItemDelivered += CollectDelivery;
+        }
+
+        void CollectDelivery(string caseId, GameObject item)
+        {
+            if (ClinicLayout.Active == null || NpcForCase(caseId) != "Rin") return;
+            if (customer == null)
+            {
+                customer = Spawn("Rin", transform);
+                if (customer == null) return;
+                customer.transform.position = Entrance;
+            }
+            if (customer.NpcName != "Rin") return;
+            var collection = PrepareCollection(item);
+            if (collection == null) return;
+            collection.Claim(Approach.Reverse().Concat(new[] { Entrance, Entrance + Vector3.back * 1.45f }).ToArray());
+            collecting = customer;
+            // The departing actor owns the item now. The next order can use the receive pad.
+            customer = null;
+            customerKey = null;
+        }
+
+        RinReceiverCollection PrepareCollection(GameObject item)
+        {
+            if (item == null) return null;
+            var existing = customer.GetComponent<RinReceiverCollection>();
+            if (existing != null) return existing;
+            var shell = item.GetComponentsInChildren<Renderer>().FirstOrDefault(r => r.name == "RX_FrontShell");
+            if (shell == null) return null;
+            var forward = ClinicLayout.D(ClinicLayout.Station.Counter, Vector3.right);
+            var collection = customer.gameObject.AddComponent<RinReceiverCollection>();
+            collection.Prepare(customer, item.transform, shell, clinic, forward);
+            var path = Approach.Concat(new[] { DeliverSpot - forward * .43f, DeliverSpot }).ToArray();
+            var seat = customer.GetComponent<RinWaitingSeat>();
+            if (seat != null) seat.WalkOn(path, forward);
+            else customer.WalkTo(path, forward);
+            return collection;
+        }
 
         /// <summary>Live portrait of an NPC; call every frame it is on screen (the booth sleeps half a second after the last call).</summary>
         public Texture Portrait(string name, bool talking = false)
@@ -164,12 +206,13 @@ namespace BorderRepair.RepairProps
                 foreach (var r in npc.GetComponentsInChildren<Renderer>()) if (r.enabled == near) r.enabled = !near;
             }
             if (customer != null) customer.Talking = clinic.Counter != null && clinic.Counter.DialogueVisible;
-            if (leaving != null && !leaving.Walking) { Destroy(leaving.gameObject); leaving = null; }
+            if (leaving != null && !leaving.Walking && leaving.GetComponent<RinWaitingSeat>() == null) { Destroy(leaving.gameObject); leaving = null; }
         }
 
         // Who should be at the counter now, and where.
         void UpdateCustomer()
         {
+            if (collecting != null && customer == null) return;
             string want = null;
             Vector3 spot = ReceiveSpot;
             var state = clinic.State;
@@ -185,26 +228,63 @@ namespace BorderRepair.RepairProps
                 want = NpcForCase(state.ActiveTrade.caseId);
                 spot = DeliverSpot;
             }
+            if (want == null && state.phase == TwoNightPhase.Night1Counter &&
+                state.ActiveTrade?.state == ClinicTradeState.InRepair && NpcForCase(state.ActiveTrade.caseId) == "Rin" &&
+                ClinicLayout.Active != null)
+            {
+                if (customerKey == RinWaiting) return;
+                if (RinWaitingSeat.FindBench(out var seat))
+                {
+                    bool resume = customer == null;
+                    if (resume) customer = Spawn("Rin", transform);
+                    if (customer != null && customer.NpcName == "Rin")
+                    {
+                        customer.GetComponent<RinReceiverHandoff>()?.EndOffer();
+                        var aisle = Approach.LastOrDefault();
+                        customer.gameObject.AddComponent<RinWaitingSeat>().Enter(customer, seat, aisle, resume);
+                        customerKey = RinWaiting;
+                        return;
+                    }
+                }
+            }
             string key = want != null ? want + "@" + spot : null;
             if (key == customerKey) return;
+            bool fromSeat = customerKey == RinWaiting;
             customerKey = key;
+            if (want == "Rin" && customer != null && customer.NpcName == "Rin" && ClinicLayout.Active != null &&
+                clinic.DeliverLampState != UnifiedClinicDirector.PadLamp.Off && PrepareCollection(clinic.Station.Inspector.CurrentItem) != null) return;
+            if (fromSeat && want == "Rin" && customer != null)
+            {
+                var wait = customer.GetComponent<RinWaitingSeat>();
+                wait.WalkOn(Approach.Concat(new[] { spot }).ToArray(), ClinicLayout.D(ClinicLayout.Station.Counter, Vector3.right));
+                return;
+            }
             if (customer != null)
             {
                 if (leaving != null) Destroy(leaving.gameObject);
+                customer.GetComponent<RinReceiverHandoff>()?.EndOffer();
                 leaving = customer; customer = null;
                 var back = new List<Vector3>(Approach.Reverse()) { Entrance };
-                leaving.WalkTo(back, ClinicLayout.D(ClinicLayout.Station.Counter, Vector3.back));
+                var direction = ClinicLayout.D(ClinicLayout.Station.Counter, Vector3.back);
+                var seatPose = leaving.GetComponent<RinWaitingSeat>();
+                if (seatPose != null) seatPose.WalkOn(back.ToArray(), direction);
+                else leaving.WalkTo(back, direction);
             }
             if (want == null) return;
             customer = Spawn(want, transform);
             if (customer == null) return;
+            if (want == "Rin" && clinic.ReceiveLampState == UnifiedClinicDirector.PadLamp.On)
+                customer.gameObject.AddComponent<RinReceiverHandoff>().Bind(clinic, customer);
             customer.transform.position = Entrance;
             var route = new List<Vector3>(Approach) { spot };
             customer.WalkTo(route, ClinicLayout.D(ClinicLayout.Station.Counter, Vector3.right));
+            if (want == "Rin" && clinic.DeliverLampState != UnifiedClinicDirector.PadLamp.Off && ClinicLayout.Active != null)
+                PrepareCollection(clinic.Station.Inspector.CurrentItem);
         }
 
         void OnDestroy()
         {
+            if (clinic != null) clinic.ItemDelivered -= CollectDelivery;
             foreach (var booth in booths.Values) if (booth.texture != null) { booth.camera.targetTexture = null; booth.texture.Release(); Destroy(booth.texture); }
             if (Current == this) Current = null;
         }

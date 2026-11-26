@@ -215,12 +215,20 @@ namespace BorderRepair.Inspection
 
         public void Clear()
         {
-            if (CurrentItem != null) Destroy(CurrentItem);
+            var item = ReleaseItem();
+            if (item != null) Destroy(item);
+        }
+
+        public GameObject ReleaseItem()
+        {
+            var item = CurrentItem;
+            itemRenderers = new Renderer[0];
             CurrentItem = null;
             if (benchMounted) itemAnchor.localPosition = anchorRestLocal;
             benchMounted = false;
             lift = 0f;
             supportLocalCorners = new Vector3[0];
+            return item;
         }
 
         /// <summary>复位视角；有焦点时回到当前焦点的默认角度和距离。</summary>

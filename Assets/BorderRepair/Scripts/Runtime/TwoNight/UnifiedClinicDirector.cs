@@ -38,7 +38,18 @@ namespace BorderRepair.TwoNight
         public TwoNightCounterDirector Counter => counter;
         public TwoNightRobotDirector Robot => robot;
         public Transform ReceiveAnchor => receiveAnchor;
+        // The first customer brings the live item; subsequent customers may bring a queue preview.
+        public GameObject PendingReceiveItem
+        {
+            get
+            {
+                var current = pendingPreview != null ? pendingPreview : station.Inspector.CurrentItem;
+                return current != null && current.transform.parent == receiveAnchor ? current : null;
+            }
+        }
         public Transform WorkAnchor => workAnchor;
+        // Listeners can claim the settled item by moving it off the delivery anchor.
+        public event System.Action<string, GameObject> ItemDelivered;
         public Transform DeliveryAnchor => deliveryAnchor;
         public Transform ConsoleCameraAnchor => consoleCameraAnchor;
         public float TradeSupportWorldY(Transform anchor)
@@ -215,8 +226,14 @@ namespace BorderRepair.TwoNight
                     if (!TwoNightRun.DeliverCustomer(State, station.Session.CurrentCase.caseId))
                         return Refuse(station.Session.CurrentCase.itemName + "尚未修好，不能交付。");
                     ShowRoom();
-                    PlaceItem(deliveryAnchor);
-                    station.Inspector.Clear();
+                    var delivered = station.Inspector.CurrentItem;
+                    if (delivered != null)
+                    {
+                        if (delivered.transform.parent != deliveryAnchor) PlaceItem(deliveryAnchor);
+                        station.Inspector.ReleaseItem();
+                        ItemDelivered?.Invoke(station.Session.CurrentCase.caseId, delivered);
+                        if (delivered.transform.parent == deliveryAnchor) Destroy(delivered);
+                    }
                     if (State.phase == TwoNightPhase.Night1Ledger) counter.DeliveryCompleted();
                     else CreatePendingPreview();
                     RefreshStatus();
