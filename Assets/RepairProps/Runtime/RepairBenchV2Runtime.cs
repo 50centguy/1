@@ -117,6 +117,13 @@ namespace BorderRepair.RepairProps
             HideOldBench();
             var lip = Find(bench.transform, "BV2_TopLip");
             var front = Vector3.ProjectOnPlane(lip.position - reference.position, Vector3.up).normalized;
+            if (gameObject.scene.path == PlayableClinicPath)
+            {
+                var optics = new GameObject("B1 optical instruments").transform;
+                optics.SetParent(bench.transform, false);
+                optics.gameObject.AddComponent<B1BenchOptics>().Fit(bench.transform,
+                    Find(bench.transform, "BV2_Mat").GetComponent<Renderer>().bounds, front, transform);
+            }
             SetupProps(front);
             SetupCrt(front);
             SetupFixture(front);
@@ -126,6 +133,8 @@ namespace BorderRepair.RepairProps
             if (koi != null && puck != null) { koiRest = koi.rotation; koiOffset = koi.position - puck.position; }
             if (catArm != null) { catRest = catArm.localRotation; catAxis = Quaternion.Inverse(catArm.rotation) * Vector3.Cross(Vector3.up, front).normalized; }
             SetupLeads();
+            if (string.Equals(gameObject.scene.path, PlayableClinicPath, StringComparison.OrdinalIgnoreCase))
+                gameObject.AddComponent<B1CornerWorkshop>().Build(bench.transform, hidden);
             StaticRenderers = V2StaticBatch.Combine(bench, t => t.GetComponent<RepairBenchProp>() != null
                 || t.name.StartsWith("BV2_Tool_Meter_Probe", StringComparison.Ordinal)
                 || t.name.StartsWith("BV2_Fixture_Needle", StringComparison.Ordinal) || t == koi || t == catArm);
@@ -197,7 +206,7 @@ namespace BorderRepair.RepairProps
         {
             var meter = FindProp("BV2_Tool_Meter");
             var tray = Find(bench.transform, "BV2_ToolTray");
-            var renderer = meter != null ? meter.GetComponent<Renderer>() : null;
+            var renderer = meter != null ? meter.GetComponentInChildren<Renderer>() : null;
             if (meter == null || tray == null || renderer == null || Find(bench.transform, "BV2_Tool_Meter_ProbeRed") == null) return;
             Leads = bench.AddComponent<RepairBenchLeads>();
             Leads.Initialize(meter, bench.transform, benchTop.position.y, tray.GetComponent<Renderer>().bounds, renderer.sharedMaterial);
@@ -221,6 +230,13 @@ namespace BorderRepair.RepairProps
         {
             var screen = Find(bench.transform, "BV2_Crt_Screen");
             if (screen == null) return;
+            bool refit = gameObject.scene.path == PlayableClinicPath;
+            if (refit)
+            {
+                var mount = new GameObject("B1 wall-side parts terminal");
+                mount.transform.SetParent(bench.transform, false);
+                screen = mount.AddComponent<B1PartsDisplay>().Fit(bench.transform, screen, front);
+            }
             // The bench computer is where parts are ordered: a click on its screen opens the parts shop.
             if (screen.GetComponent<RepairBenchProp>() == null)
             {
@@ -258,6 +274,7 @@ namespace BorderRepair.RepairProps
             crt.fontSize = 22; crt.lineSpacing = .95f; crt.color = new Color(.45f, 1f, .62f); crt.alignment = TextAnchor.UpperLeft;
             crt.horizontalOverflow = HorizontalWrapMode.Wrap; crt.verticalOverflow = VerticalWrapMode.Truncate; crt.raycastTarget = false;
             crt.text = "BRS-07 DIAG\n> 待机";
+            if (refit) B1PartsDisplay.Format(rect, crt);
         }
 
         void Update()
@@ -272,6 +289,7 @@ namespace BorderRepair.RepairProps
             var item = station != null && station.Inspector != null ? station.Inspector.CurrentItem : null;
             var bridge = item != null ? item.GetComponent<RepairPropStationBridge>() : null;
             bool atBench = bridge != null && bridge.WorkspaceVisible;
+            ShowCleaningTools();
             if (Manual != null) Manual.TrackBenchTime(atBench ? bridge : null);
             foreach (var prop in props)
                 // Nothing is in hand while the cleaning tool, the paint brush or the parts terminal has the hands
@@ -297,6 +315,21 @@ namespace BorderRepair.RepairProps
         // window it stays where it was; during a hand motion it stays on the part. A right click without dragging (a
         // right drag turns the item) puts it back in the tray.
         bool Cleaning => cleaning != null && cleaning.Cleaning;
+        public bool StagedCleaning => cleaning != null && cleaning.StagedCleaning;
+
+        void ShowCleaningTools()
+        {
+            if (cleaning == null) return;
+            foreach (var prop in props)
+            {
+                if (!prop.IsCleaner) continue;
+                bool visible = cleaning.CanUseMethod(prop.Method);
+                if (visible == prop.gameObject.activeSelf) continue;
+                if (!visible) prop.PutBack();
+                prop.gameObject.SetActive(visible);
+                trayOrder = null;
+            }
+        }
 
         // The tray is the tool selector: its tools are numbered left to right, and the number key takes (or puts back)
         // the tool exactly as a click on it does.
@@ -306,7 +339,7 @@ namespace BorderRepair.RepairProps
             var camera = station.Inspector.ViewCamera;
             if (trayOrder == null && HeldTool == null && camera != null)
             {
-                trayOrder = props.Where(p => p.Kind == RepairBenchPropKind.Tool && p.GetComponentInChildren<Renderer>() != null)
+                trayOrder = props.Where(p => p.Kind == RepairBenchPropKind.Tool && p.gameObject.activeInHierarchy && p.GetComponentInChildren<Renderer>() != null)
                     .OrderBy(p => camera.WorldToScreenPoint(p.GetComponentInChildren<Renderer>().bounds.center).x).ToList();
             }
             int digit = RepairInput.DigitPressed;
@@ -323,10 +356,24 @@ namespace BorderRepair.RepairProps
             if (atBench && Cleaning) held = props.FirstOrDefault(p => p.IsCleaner && p.Method == cleaning.Method) ?? props.FirstOrDefault(p => p.IsCleaner);
             else if (atBench && !station.BenchInputOccupied && bridge.ShownTool.HasValue)
                 held = props.FirstOrDefault(p => p.Kind == RepairBenchPropKind.Tool && !p.IsCleaner && !p.IsPainter && p.Tool == bridge.ShownTool);
-            foreach (var prop in props) if (prop.Kind == RepairBenchPropKind.Tool && prop != held) prop.PutBack();
+            else if (atBench && bridge.CanInteract)
+                held = props.FirstOrDefault(p => p.LoupeRequested);
+            foreach (var prop in props)
+                if (prop.Kind == RepairBenchPropKind.Tool && prop != held) prop.PutBack();
             HeldTool = held;
             if (held == null) { rightArmed = false; return; }
             var camera = station.Inspector.ViewCamera;
+            var gesture = bridge.Gesture;
+            if (held.StationaryMeter && gesture != null && gesture.Busy)
+            {
+                rightArmed = false;
+                if (camera != null && gesture.TryGetProbeSpot(camera, out var spot))
+                {
+                    held.Spot = spot;
+                    held.Hold(spot, Vector3.up);
+                }
+                return;
+            }
             var pointer = RepairInput.PointerPosition;
             bool overUi = RepairInput.PointerOverUI || bridge.ContextPanel != null && bridge.ContextPanel.ContainsScreenPoint(pointer);
             if (RepairInput.RightPressed && !overUi) { rightPress = pointer; rightArmed = true; }
@@ -382,7 +429,11 @@ namespace BorderRepair.RepairProps
                 float reference = Vector3.Distance(camera.transform.position, item.position);
                 tool.HoldScale = reference > .01f ? Mathf.Clamp(Vector3.Distance(camera.transform.position, spot) / reference, .7f, 1.4f) : 1f;
             }
-            if (tool.HasTip)
+            if (tool.CradledLoupe)
+            {
+                tool.HoldLens(spot - view.forward * .05f, view.rotation);
+            }
+            else if (tool.HasTip)
             {
                 // Held like a pen in the right hand: the handle leans back toward the viewer and off to the right, and
                 // always upward enough that its far end clears the bench by the thickness of a handle.

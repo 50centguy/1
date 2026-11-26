@@ -52,6 +52,17 @@ namespace BorderRepair.RepairProps
         public float HoldScale { get; set; } = 1f;
         Vector3 restScale = Vector3.one;
         float scaleNow = 1f;
+        internal bool StationaryMeter { get; set; }
+        internal bool CradledLoupe { get; set; }
+        internal bool LoupeRequested { get; private set; }
+        Quaternion lensRotation;
+
+        internal void HoldLens(Vector3 center, Quaternion rotation)
+        {
+            lensRotation = rotation;
+            Hold(center, Vector3.up);
+        }
+
         public bool Open => open;
         public bool LampOn => lampLight != null && lampLight.enabled;
         public bool Lifted => lift > .5f;
@@ -69,19 +80,22 @@ namespace BorderRepair.RepairProps
         {
             holdTip = tip; holdShaft = shaft.sqrMagnitude > 1e-6f ? shaft.normalized : Vector3.up;
             if (holding) return;
-            holding = true; SetColliders(false);
+            holding = true;
+            if (!StationaryMeter) SetColliders(false);
         }
 
         /// <summary>Back to the tray (lifted while it is still the selected tool).</summary>
         public void PutBack()
         {
+            LoupeRequested = false;
             if (!holding) return;
-            holding = false; SetColliders(true);
+            holding = false;
+            if (!StationaryMeter) SetColliders(true);
         }
 
         void SetColliders(bool on)
         {
-            if (colliders == null) colliders = GetComponentsInChildren<Collider>(true);
+            if (colliders == null) colliders = System.Array.FindAll(GetComponentsInChildren<Collider>(true), c => c.enabled);
             foreach (var c in colliders) if (c != null) c.enabled = on;
         }
 
@@ -141,7 +155,11 @@ namespace BorderRepair.RepairProps
             {
                 switch (kind)
                 {
-                    case RepairBenchPropKind.Tool: return label + (painter ? " · 点击打开 / 收起外观涂装" : cleaner ? " · 点击拿起，按住左键清理" : hasTool ? " · 点击拿起" : " · 点击换成空手检查");
+                    case RepairBenchPropKind.Tool:
+                        if (CradledLoupe) return label + " · 点击拿起，右键放回";
+                        if (IsCleaner && RepairBenchV2Runtime.Current != null && RepairBenchV2Runtime.Current.StagedCleaning)
+                            return BorderRepair.TwoNight.ClinicCleaningController.MethodLabel(Method) + " · 点击拿起，按住左键清理";
+                        return label + (painter ? " · 点击打开 / 收起外观涂装" : cleaner ? " · 点击拿起，按住左键清理" : hasTool ? " · 点击拿起" : " · 点击换成空手检查");
                     case RepairBenchPropKind.Lamp: return "台灯 · 点击" + (LampOn ? "关灯" : "开灯");
                     case RepairBenchPropKind.Terminal: return label + " · 点击采购配件";
                     case RepairBenchPropKind.Manual: return label + " · 点击打开";
@@ -165,7 +183,7 @@ namespace BorderRepair.RepairProps
                     if (cleaner)
                     {
                         var cleaning = FindFirstObjectByType<BorderRepair.TwoNight.ClinicCleaningController>();
-                        if (cleaning == null) return;
+                        if (cleaning == null || !cleaning.CanUseMethod(Method)) return;
                         // Another cleaning tool while cleaning: swap to it. The same one again: put it down.
                         if (cleaning.Cleaning && cleaning.Method != Method) { cleaning.SetMethod(Method); return; }
                         bool wanted = !cleaning.Cleaning;
@@ -174,6 +192,8 @@ namespace BorderRepair.RepairProps
                             bridge.Station.View.ShowFeedback(cleaning.UnavailableReason, BorderRepair.Core.FeedbackKind.Warning);
                         return;
                     }
+                    if (CradledLoupe && bridge.CanInteract)
+                        LoupeRequested = !LoupeRequested;
                     bridge.SelectToolFromPanel(Tool);
                     break;
                 case RepairBenchPropKind.Manual:
@@ -199,7 +219,12 @@ namespace BorderRepair.RepairProps
         void HeldPose(out Vector3 position, out Quaternion rotation)
         {
             var scale = transform.lossyScale;
-            if (hasTip)
+            if (CradledLoupe)
+            {
+                position = holdTip;
+                rotation = lensRotation;
+            }
+            else if (hasTip)
             {
                 var tipDirection = restRotation * Vector3.Scale(scale, tipLocal - centerLocal).normalized;
                 rotation = Quaternion.FromToRotation(tipDirection, -holdShaft) * restRotation;
@@ -227,7 +252,8 @@ namespace BorderRepair.RepairProps
                     transform.SetPositionAndRotation(hinge, Quaternion.AngleAxis(angle * openAmount, Vector3.up) * restRotation);
                     break;
                 case RepairBenchPropKind.Tool:
-                    float e = Mathf.SmoothStep(0, 1, lift);
+                    if (StationaryMeter) break; // Only its red probe moves.
+                    float e = CradledLoupe ? 0 : Mathf.SmoothStep(0, 1, lift);
                     var position = restPosition + Vector3.up * (.07f * e) + slide * (.03f * e);
                     var rotation = Quaternion.AngleAxis(-18f * e, Vector3.Cross(Vector3.up, slide)) * restRotation;
                     scaleNow = Mathf.Lerp(scaleNow, holding ? HoldScale : 1f, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));

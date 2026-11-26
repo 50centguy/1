@@ -26,12 +26,21 @@ namespace BorderRepair.TwoNight
         [Range(.1f,8)] public float strengthPerSecond = 3.2f;
         [Range(.5f,1)] public float completionThreshold = .93f;
         const float HeavyDirt = .55f, LightDirt = .18f, NoEffectDeny = .35f;
-        public enum WipeResult { None, Removed, AlreadyClean, Blocked, Miss }
+        public enum WipeResult { None, Removed, AlreadyClean, Blocked, Miss, Resisted }
         public WipeResult LastWipe { get; private set; }
         /// <summary>What the cleaning tool works with: the blower brush for dust, the solvent bottle for blood and oil, the
         /// scraper for glue. Set by whichever of the three the player takes from the bench.</summary>
         public CleanMethod Method { get; private set; } = CleanMethod.Cloth;
-        public void SetMethod(CleanMethod method) { if (method != CleanMethod.Any) Method = method; }
+        public void SetMethod(CleanMethod method) { if (CanUseMethod(method)) Method = method; }
+        CleanableSurface stagedSurface;
+        public bool StagedCleaning => stagedSurface != null;
+        public bool CanUseMethod(CleanMethod method)
+        {
+            if (method == CleanMethod.Any) return false;
+            if (!StagedCleaning || method == CleanMethod.Cloth) return true;
+            if (!stagedSurface.Dirt.AuthoredPatchCleared(DirtKind.Dust)) return false;
+            return method == CleanMethod.Solvent || stagedSurface.Dirt.AuthoredPatchCleared(DirtKind.Oil);
+        }
         public static string MethodLabel(CleanMethod method) => method == CleanMethod.Solvent ? "溶剂瓶" : method == CleanMethod.Scraper ? "刮刀" : "吹尘刷";
         public static string KindLabel(DirtKind kind) => kind == DirtKind.Blood ? "血迹" : kind == DirtKind.Oil ? "油污" : kind == DirtKind.Glue ? "胶痕" : "灰尘";
         /// <summary>What the brush is on that the method in hand barely moves, and what to switch to; null when all is well.</summary>
@@ -152,8 +161,13 @@ namespace BorderRepair.TwoNight
                 buttonText.text = Cleaning ? "退出清洁 [C]" : "清洁工具 [C]";
                 string detail = !Available && !Cleaning ? UnavailableReason : AllClean ? "已全部清洁" + (Cleaning ? " · 按 C 退出" : "")
                     : Cleaning ? "手上 " + MethodLabel(Method) + " · 按住左键清理" : "局部清洁，不改变维修步骤与费用";
-                text.text = $"污垢清除 {Progress:P0}\n{detail}";
+                text.text = StagedCleaning ? detail : $"污垢清除 {Progress:P0}\n{detail}";
             }
+        }
+
+        public void RefreshMountedSurfaces()
+        {
+            if (mounted != null && !Cleaning) Bind(mounted);
         }
 
         void Bind(GameObject item)
@@ -163,6 +177,8 @@ namespace BorderRepair.TwoNight
             surfaces = item != null ? item.GetComponentsInChildren<CleanableSurface>(true)
                 .Where(s => s.Ready && s.Target.gameObject.activeInHierarchy).ToArray() : Array.Empty<CleanableSurface>();
             occluders = item != null ? item.GetComponentsInChildren<CleaningOccluder>(true) : Array.Empty<CleaningOccluder>();
+            stagedSurface = surfaces.FirstOrDefault(surface => surface.Dirt.HasAuthoredPatches);
+            if (!CanUseMethod(Method)) Method = CleanMethod.Cloth;
             foreach (var surface in surfaces)
             {
                 surface.SetCompletionThreshold(completionThreshold);
@@ -213,7 +229,15 @@ namespace BorderRepair.TwoNight
             hitSurface = closest; lastHitPoint = hit.point; lastRemaining = closest.RemainingAt(uv);
             float amount = strengthPerSecond * Mathf.Min(deltaSeconds, .1f);
             float brush = Method == CleanMethod.Scraper ? brushRadiusUV * .6f : brushRadiusUV;   // a scraper works a narrow edge
-            Advice = AdviceFor(Method, closest.KindAt(uv));
+            var under = closest.KindAt(uv);
+            Advice = StagedCleaning ? null : AdviceFor(Method, under);
+            if (StagedCleaning && under.HasValue && Method != DirtMaskData.RightMethod(under.Value))
+            {
+                stroke = false;
+                previousSurface = null;
+                LastWipe = WipeResult.Resisted;
+                return false;
+            }
             bool changed = closest.Wipe(uv, brush, amount, Method);
             // Fill fast mouse strokes, but do not bridge distant atlas islands or a change of surface.
             if (stroke && closest == previousSurface && closest.SameIsland(uv, previousUv) && Vector2.Distance(uv, previousUv) < .25f)
@@ -222,7 +246,7 @@ namespace BorderRepair.TwoNight
                 for (int i = 1; i < steps; i++) changed |= closest.Wipe(Vector2.Lerp(previousUv, uv, i / (float)steps), brush, amount, Method);
             }
             previousUv = uv; previousSurface = closest; stroke = true;
-            LastWipe = changed ? WipeResult.Removed : WipeResult.AlreadyClean;
+            LastWipe = changed ? WipeResult.Removed : StagedCleaning && under.HasValue ? WipeResult.Resisted : WipeResult.AlreadyClean;
             return changed;
         }
 
@@ -243,7 +267,7 @@ namespace BorderRepair.TwoNight
         WipeResult Hover(Vector2 screen)
         {
             if (!TryGetCleaningHit(screen, out var closest, out var hit)) { Advice = null; return Classify(screen); }
-            Advice = AdviceFor(Method, closest.KindAt(hit.textureCoord2));
+            Advice = StagedCleaning ? null : AdviceFor(Method, closest.KindAt(hit.textureCoord2));
             return closest.RemainingAt(hit.textureCoord2) > .01f ? WipeResult.Removed : WipeResult.AlreadyClean;
         }
 
@@ -292,6 +316,7 @@ namespace BorderRepair.TwoNight
             bool removing = held && LastWipe == WipeResult.Removed;
             if (removing)
             {
+                if (StagedCleaning) hintUntil = 0;
                 noEffectTime = 0;
                 strokeAt = now;
                 if (oneShot != null) oneShot.transform.position = lastHitPoint;
@@ -312,6 +337,7 @@ namespace BorderRepair.TwoNight
                 noEffectTime += dt;
                 if (pressed && AllClean) Deny("已经全部干净了。按 C 退出清洁。");
                 else if (LastWipe == WipeResult.Blocked && (pressed || noEffectTime > NoEffectDeny)) Deny("这里不能擦：屏幕、标签和封条要保留。");
+                else if (LastWipe == WipeResult.Resisted && noEffectTime > NoEffectDeny) Deny("这块没擦动。");
                 else if (LastWipe == WipeResult.AlreadyClean && noEffectTime > NoEffectDeny) Deny("这里已经干净了，换个地方擦。");
                 else if (LastWipe == WipeResult.Miss && pressed) Deny("对准物品外壳再擦。");
             }

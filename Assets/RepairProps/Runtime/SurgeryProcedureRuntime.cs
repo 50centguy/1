@@ -44,6 +44,15 @@ namespace BorderRepair.RepairProps
 
         public const string Whole = SurgeryCyberArm.Whole, TableTarget = "Table";
         public const int LinkPasses = 3;
+        const float GripSample = .82f, RelaxSeconds = 1.4f;
+        float relaxUntil;
+        public bool B1Calibration { get; private set; }
+        public bool SamplingLink => B1Calibration && Manual && running.id == "test.link";
+        public bool GripStable => SamplingLink && links.Count == 1 && manualProgress >= GripSample;
+        public bool ReturningToZero => B1Calibration && links.Count == 2 && Time.time < relaxUntil;
+        public string LinkGuide => links.Count == 0 ? "探针对准神经接头，按住左键读取指令回波" :
+            links.Count == 1 ? (GripStable ? "握持已稳定。保持对准，松开左键记录握力" : "按住探针，等替换手握稳再松开") :
+            ReturningToZero ? "探针松开，等五指张开回零" : "手已张开，再次按住接头，复核零位";
         public static readonly string[] PhaseLabels = { "诊断", "断电", "拆卸", "更换", "复装", "联调", "完成" };
         /// <summary>The gantry tools in toolbar order.</summary>
         public static readonly string[] ToolOrder = { "Scanner", "Probe", "Drill", "Gripper", "Suction", "Cutter" };
@@ -119,6 +128,7 @@ namespace BorderRepair.RepairProps
 
         void Awake()
         {
+            B1Calibration = gameObject.scene.path == RepairBenchV2Runtime.PlayableClinicPath;
             Current = this;
             SurgeryPatientRuntime.HoldOnTable = () => Current != null && Current.Holding;
             Author();
@@ -333,6 +343,7 @@ namespace BorderRepair.RepairProps
             }
             if (Complete) return "手术已完成";
             if (Patient == null || Patient.PhaseNow != SurgeryPatientRuntime.Phase.Secured) return "先让病人躺好并扣上束带";
+            if (c.id == "test.link" && ReturningToZero) return LinkGuide;
             if (IsDone(c)) return "无需操作：已经" + c.label;
             if (Table == null || Get("straps") == 0) return "先扣上全部束带";
             if (Gantry == null || !Gantry.LampOn) return "先打开手术灯";
@@ -521,9 +532,28 @@ namespace BorderRepair.RepairProps
         }
 
         /// <summary>Pushes the hand-worked command on (0..1 of the whole step).</summary>
-        public void Advance(float amount) { if (running != null && manual && amount > 0) manualProgress = Mathf.Clamp01(manualProgress + amount); }
+        public void Advance(float amount)
+        {
+            if (!Manual || amount <= 0) return;
+            bool wasStable = GripStable;
+            SetProgress(manualProgress + amount);
+            if (!wasStable && GripStable) Say(LinkGuide, FeedbackKind.Info);
+        }
 
-        public void SetProgress(float value) { if (running != null && manual) manualProgress = Mathf.Clamp01(Mathf.Max(manualProgress, value)); }
+        public void SetProgress(float value)
+        {
+            if (Manual) manualProgress = Mathf.Clamp(Mathf.Max(manualProgress, value), 0f,
+                SamplingLink && links.Count == 1 ? GripSample : 1f);
+        }
+
+        public void EndLinkContact(bool releasedOnTarget)
+        {
+            if (!SamplingLink) return;
+            if (releasedOnTarget && (GripStable || manualProgress >= 1f)) { Finish(); return; }
+            Abort();
+            Say(releasedOnTarget ? "提前松开，本轮读数未记录。重新接触后等读数稳定。" :
+                "探针滑离接头，本轮读数未记录。松开后重新对准。", FeedbackKind.Warning);
+        }
 
         /// <summary>Drops an unfinished hand-worked command: its part goes back the way it was (a carried forearm back
         /// where it came from).</summary>
@@ -609,6 +639,12 @@ namespace BorderRepair.RepairProps
 
         void Update()
         {
+            if (relaxUntil > 0f && newArm != null)
+            {
+                float remaining = Mathf.Clamp01((relaxUntil - Time.time) / RelaxSeconds);
+                SurgeryCyberArm.SetCurl(newArm, .85f * Mathf.SmoothStep(0, 1, remaining));
+                if (remaining == 0f) { relaxUntil = 0f; Changed?.Invoke(); }
+            }
             if (running == null) { if (beam != null && beam.enabled) beam.enabled = false; Pump(); return; }
             runTime += Time.deltaTime;
             float t = Progress;
@@ -621,6 +657,7 @@ namespace BorderRepair.RepairProps
         void Finish()
         {
             var c = running;
+            bool wasSampling = SamplingLink;
             running = null; manual = false;
             if (c.tool != null && Gantry != null) Gantry.Work(c.tool, false);
             foreach (var e in c.effects) state[e.key] = e.value;
@@ -633,11 +670,19 @@ namespace BorderRepair.RepairProps
                 case "forearm.fit": Patient.FitCyberArm(newArm); break;
                 case "test.link":
                     result = LinkResultText[Mathf.Min(links.Count, LinkResultText.Length - 1)];
+                    if (wasSampling && links.Count == 2)
+                        result = "联调 3/3：五指已张开，零位复核通过，绿灯常亮。森田：“……轻得跟没长手一样。”";
                     links.Add(result);
+                    if (wasSampling && links.Count == 2)
+                    {
+                        relaxUntil = Time.time + RelaxSeconds;
+                        result += " 保持松开，观察五指回零。";
+                    }
                     if (links.Count >= LinkPasses) { state["linked"] = 1; queue.Enqueue("complete"); }
                     break;
             }
             Apply();
+            if (ReturningToZero && newArm != null) SurgeryCyberArm.SetCurl(newArm, .85f);
             if (c.id == "socket.clean") StopSuction();
             if (c.id == "socket.clean" || c.id == "complete" || c.id == "test.link" && Get("linked") == 1) PlayAt(RepairSoundSynth.Cue.CleanDone, c.target, .85f);
             LastResult = result ?? c.label;
@@ -804,7 +849,9 @@ namespace BorderRepair.RepairProps
                 {
                     // A fist and open again, stronger each pass; the lamp blinks amber while it calibrates.
                     float grip = links.Count == 0 ? .55f : links.Count == 1 ? .85f : 1f;
-                    Patient.RightHandCurl = grip * Mathf.Sin(Mathf.Clamp01((t - .3f) / .7f) * Mathf.PI);
+                    if (SamplingLink && links.Count == 1) Patient.RightHandCurl = .85f * Smooth(t / GripSample);
+                    else if (SamplingLink && links.Count == 2) Patient.RightHandCurl = 0f;
+                    else Patient.RightHandCurl = grip * Mathf.Sin(Mathf.Clamp01((t - .3f) / .7f) * Mathf.PI);
                     SurgeryPatientRuntime.SetArmLamp(Patient.CyberArm, Mathf.Repeat(t * 6f, 1f) < .5f ? SurgeryCyberArm.LampAmber : SurgeryCyberArm.LampDark);
                     break;
                 }
@@ -815,6 +862,7 @@ namespace BorderRepair.RepairProps
         {
             // Linked, the tools touch their parts themselves; only the scanner still throws its light down.
             bool on = c.tool != null && Gantry != null && (Linked ? manual && c.tool == "Scanner" : t > .12f && t < .92f);
+            on &= beamMaterial != null && (!SurgeryCloseupRuntime.B1Open || SurgeryCloseupRuntime.Current.Working);
             beam.enabled = on;
             if (!on) return;
             if (Linked)
@@ -822,7 +870,8 @@ namespace BorderRepair.RepairProps
                 var tip = Gantry.TipPoint(c.tool);
                 beamMaterial.color = new Color(.3f, 1f, .9f) * (.75f + .25f * Mathf.PerlinNoise(Time.time * 18f, 0));
                 beam.SetPosition(0, tip);
-                beam.SetPosition(1, new Vector3(tip.x, TargetPoint(Whole).y, tip.z));
+                beam.SetPosition(1, SurgeryCloseupRuntime.B1Open ? SurgeryCloseupRuntime.Current.ScanSurfacePoint :
+                    new Vector3(tip.x, TargetPoint(Whole).y, tip.z));
                 return;
             }
             Color color = c.tool == "Scanner" ? new Color(.3f, 1f, .9f) : c.tool == "Probe" ? new Color(.45f, .65f, 1f)
@@ -899,6 +948,7 @@ namespace BorderRepair.RepairProps
             if (running != null && running.tool != null && Gantry != null) Gantry.Work(running.tool, false);
             StopSuction();
             running = null; started = false; LastResult = null; LastMessage = null;
+            relaxUntil = 0f;
             queue.Clear(); inspected.Clear(); links.Clear(); state.Clear(); finished.Clear();
             state["arm"] = 1;
             if (oldArm != null && oldArm != Patient.CyberArm) Destroy(oldArm.gameObject);

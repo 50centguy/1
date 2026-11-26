@@ -130,12 +130,11 @@ namespace BorderRepair.RepairProps
             var right = Vector3.Cross(towardPlayer, Vector3.up).normalized;
             var paper = new GameObject("RX_Blueprint");
             paper.transform.SetParent(transform, false);
-            // The receiver's parts tray occupies .55–.85 m from the bench datum, and the bench's right end beyond it is
-            // full (cassettes, walkman). The board lies on the front corner of the mat, just short of that tray.
-            // (Codex's B1 refit lays it past the tray on the corner worktop that B1CornerWorkshop adds: .947 right, .265
-            // toward the player. That worktop is not in this branch yet.)
+            // The receiver's parts tray occupies .55–.85 m from the bench datum.
+            // On B1 the matching worktop extends past the bench edge, beside that tray. The board sits 5 cm further
+            // right than the refit first had it, so its back corner clears the stacked cassettes behind the tray.
             const float paperWidth = .164f, paperDepth = .226f;
-            paper.transform.SetPositionAndRotation(origin + right * .43f + towardPlayer * .24f + Vector3.up * .009f,
+            paper.transform.SetPositionAndRotation(origin + right * .997f + towardPlayer * .265f + Vector3.up * .006f,
                 Quaternion.LookRotation(-towardPlayer, Vector3.up));
 
             boardMaterial = new Material(lit) { color = new Color(.25f, .235f, .199f), name = "RX memo board" };

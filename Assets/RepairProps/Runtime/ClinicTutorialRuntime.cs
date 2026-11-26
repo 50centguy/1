@@ -145,7 +145,8 @@ namespace BorderRepair.RepairProps
         {
             if (clinic == null) clinic = FindFirstObjectByType<UnifiedClinicDirector>();
             var state = TwoNightRun.Current;
-            bool ready = clinic != null && clinic.Initialized && state != null && !ClinicStartScreenRuntime.Blocking;
+            bool ready = clinic != null && clinic.Initialized && state != null && !ClinicStartScreenRuntime.Blocking
+                && !SurgeryCloseupRuntime.B1Open;
             card.gameObject.SetActive(ready);
             if (!ready) { Mark(null); return; }
 

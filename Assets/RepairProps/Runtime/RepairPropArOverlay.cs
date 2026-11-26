@@ -361,6 +361,8 @@ namespace BorderRepair.RepairProps
                 var prop = order[i];
                 if (prop == null || prop.InHand || !ProjectRenderers(camera, RenderersOf(prop), scale, out var r)) continue;
                 trayShown.Add((i, prop, r));
+                // The B1 optics flank the receiver. Their gap is the work area.
+                if (prop.CradledLoupe || prop.StationaryMeter) continue;
                 zone = any ? Rect.MinMaxRect(Mathf.Min(zone.xMin, r.xMin), Mathf.Min(zone.yMin, r.yMin), Mathf.Max(zone.xMax, r.xMax), Mathf.Max(zone.yMax, r.yMax)) : r;
                 any = true;
             }
@@ -423,8 +425,14 @@ namespace BorderRepair.RepairProps
             var flow = owner.Flow; var d = flow.Definition; var station = owner.Station;
             bool cleaningNow = cleaning != null && cleaning.Cleaning;
             string id, chip, main, sub;
-            if (cleaningNow) { id = "clean"; chip = "清洁中"; main = "已清除 " + cleaning.Progress.ToString("P0") + "　手上 " + BorderRepair.TwoNight.ClinicCleaningController.MethodLabel(cleaning.Method);
-                sub = cleaning.Advice ?? "吹尘刷 · 灰尘　溶剂瓶 · 血迹油污　刮刀 · 胶痕　右键放下"; }
+            if (cleaningNow)
+            {
+                id = "clean"; chip = "清洁中";
+                string tool = BorderRepair.TwoNight.ClinicCleaningController.MethodLabel(cleaning.Method);
+                main = cleaning.StagedCleaning ? "手上 " + tool : "已清除 " + cleaning.Progress.ToString("P0") + "　手上 " + tool;
+                sub = cleaning.StagedCleaning ? "按住左键擦拭　·　转动外壳检查　·　右键放下"
+                    : cleaning.Advice ?? "吹尘刷 · 灰尘　溶剂瓶 · 血迹油污　刮刀 · 胶痕　右键放下";
+            }
             else if (next != null && next.kind == PropCommandKind.Measure && owner.Gesture != null && owner.Gesture.Current == next)
             {
                 id = "probing." + next.id; chip = "测量中"; main = next.label;
@@ -876,7 +884,11 @@ namespace BorderRepair.RepairProps
                 : "（工具：" + RepairActionText.Label(next.tool).Replace(" ", "") + "）") : RepairPropWorkflowStatus.NextStep(flow));
             if (cleaning == null) cleaning = FindFirstObjectByType<BorderRepair.TwoNight.ClinicCleaningController>();
             if (cleaning != null && cleaning.Cleaning)
-                hint.text = "清洁中 // 已清除 " + cleaning.Progress.ToString("P0") + "　手上 " + BorderRepair.TwoNight.ClinicCleaningController.MethodLabel(cleaning.Method) + "　点托盘后的工具换一种　·　右键单击放下工具";
+            {
+                string tool = BorderRepair.TwoNight.ClinicCleaningController.MethodLabel(cleaning.Method);
+                hint.text = cleaning.StagedCleaning ? "清洁中 // 手上 " + tool + "　·　右键单击放下工具"
+                    : "清洁中 // 已清除 " + cleaning.Progress.ToString("P0") + "　手上 " + tool + "　点托盘后的工具换一种　·　右键单击放下工具";
+            }
             // The step itself is the header at the top; down here only the control legend is left, small and dim.
             Place(hint.rectTransform, new Vector2(right / 2, 44), new Vector2(Mathf.Min(right - 60, 760), 60));
             bandTop = 12 + 44;

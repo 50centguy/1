@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using BorderRepair.Controls;
 using BorderRepair.Dock;
 using BorderRepair.TwoNight;
@@ -49,15 +48,16 @@ namespace BorderRepair.RepairProps
         static Vector3 CounterHover => L != null ? L.counterHover : CounterHoverAuthored;
         static Vector3 BenchLane => L != null ? L.benchLane : BenchLaneAuthored;
         static Vector3 BenchHover => L != null ? L.benchHover : BenchHoverAuthored;
-        static Vector3 CounterSpot => ClinicLayout.P(ClinicLayout.Station.Counter, CounterSpotAuthored);
-        static Vector3 BenchSpot => ClinicLayout.P(ClinicLayout.Station.Bench, BenchSpotAuthored);
-        static readonly Vector3
-            CrateSize = new Vector3(.22f, .12f, .16f);
+        static bool InB1 => L != null && L.IsPlayableB1;
+        // Bare counter wing and the clear strip between the clipboard and the tool tray.
+        static Vector3 CounterSpot => InB1 ? new Vector3(.64f, .954f, -1.30f) : ClinicLayout.P(ClinicLayout.Station.Counter, CounterSpotAuthored);
+        static Vector3 BenchSpot => InB1 ? new Vector3(-1.24f, .924f, -.09f) : ClinicLayout.P(ClinicLayout.Station.Bench, BenchSpotAuthored);
+        static Vector3 CrateSize => InB1 ? new Vector3(.19f, .12f, .13f) : new Vector3(.22f, .12f, .16f);
 
         public static ClinicAssistantRuntime Current { get; private set; }
 
         UnifiedClinicDirector clinic;
-        Transform robot, holdAnchor;
+        Transform robot, holdAnchor, previousTrayHoldPoint;
         Renderer screen;
         TrayCarryOverlay overlay;
         DockPickable tray;
@@ -133,7 +133,7 @@ namespace BorderRepair.RepairProps
             if (incident != null)
             {
                 tray = incident.Tray;
-                holdAnchor = typeof(TrayIncident).GetField("holdAnchor", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(incident) as Transform;
+                holdAnchor = incident.HoldAnchor;
             }
             trayRenderer = tray != null ? tray.GetComponentInChildren<Renderer>() : null;
             crateMaterial = trayRenderer != null ? trayRenderer.sharedMaterial : null;
@@ -146,7 +146,11 @@ namespace BorderRepair.RepairProps
         void Update()
         {
             if (robot == null) return;
-            if (ShouldEngage != engaged) { if (engaged) Release(); else Engage(); }
+            if (ShouldEngage != engaged)
+            {
+                if (engaged) Release();
+                else if (gameObject.scene.isLoaded && gameObject.scene == SceneManager.GetActiveScene()) Engage();
+            }
             if (!engaged) return;
             float now = Time.unscaledTime;
             if ((Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame) || RepairInput.LeftPressed) lastActivity = now;
@@ -160,6 +164,7 @@ namespace BorderRepair.RepairProps
         void LateUpdate()
         {
             if (!engaged) return;
+            if (!ShouldEngage) { Release(); return; }
             if (crate != null && crateOnTray && trayRenderer != null)
             {
                 var b = trayRenderer.bounds;
@@ -205,8 +210,7 @@ namespace BorderRepair.RepairProps
             StopAllCoroutines();
             Busy = false; pendingHauls = 0; crateOnTray = false;
             robot.SetPositionAndRotation(homePosition, homeRotation);
-            if (trayTaken && tray != null) tray.PutBack();
-            trayTaken = false;
+            ReturnTray();
             if (overlay != null && savedOverlay != null)
             {
                 overlay.RightWeight = savedOverlay[0]; overlay.LeftWeight = savedOverlay[1]; overlay.JawOpen = savedOverlay[2];
@@ -292,7 +296,7 @@ namespace BorderRepair.RepairProps
             Vector2 pointer = walking ? new Vector2(Screen.width * .5f, Screen.height * .5f) : RepairInput.PointerPosition;
             foreach (var hit in Physics.RaycastAll(cam.ScreenPointToRay(pointer), 8f, ~0, QueryTriggerInteraction.Ignore).OrderBy(h => h.distance))
             {
-                if (hit.collider is CharacterController) continue;
+                if (hit.collider is CharacterController || hit.collider.GetComponent<BorderRepair.FirstOrder.FirstPersonBlocker>() != null) continue;
                 if (hit.collider == hitbox || hit.transform.IsChildOf(robot)) Talk();
                 break;
             }
@@ -330,6 +334,7 @@ namespace BorderRepair.RepairProps
             // Take the tray off the dock shelf into the carry pose (as the incident does), stow the left arm.
             if (tray != null && holdAnchor != null && !tray.Taken)
             {
+                previousTrayHoldPoint = tray.HoldPoint;
                 tray.HoldPoint = holdAnchor; tray.Take();
                 tray.transform.localPosition = Vector3.zero; tray.transform.localRotation = Quaternion.identity;
                 trayTaken = true;
@@ -338,12 +343,23 @@ namespace BorderRepair.RepairProps
             var southRotation = homeRotation * Quaternion.Euler(0, 90, 0);    // face the counter's pass-through (-Z)
             var benchRotation = homeRotation * Quaternion.Euler(0, -90, 0);   // face the bench (+Z)
             if (L != null) { southRotation = Quaternion.Euler(0, L.counterYaw, 0); benchRotation = Quaternion.Euler(0, L.benchYaw, 0); }
-            yield return Fly(homeRotation, homePosition, DockOut, WestLane, EastLane, CounterLane);
+            // Lift clear of the yoke before leaving. Use the same vertical leg on return.
+            Vector3 overDock = new Vector3(homePosition.x, DockOut.y, homePosition.z);
+            if (InB1)
+                yield return Fly(homeRotation, homePosition, overDock, DockOut, WestLane, EastLane, CounterLane);
+            else
+                yield return Fly(homeRotation, homePosition, DockOut, WestLane, EastLane, CounterLane);
             yield return Turn(homeRotation, southRotation, CounterLane);
             yield return Fly(southRotation, CounterLane, CounterHover);
             yield return Jaw(1);
             // Lift the crate off the counter onto the tray.
-            for (float t = 0; t < .4f && trayRenderer != null; t += Time.deltaTime)
+            if (InB1 && trayRenderer != null)
+            {
+                var trayBounds = trayRenderer.bounds;
+                var target = new Vector3(trayBounds.center.x, trayBounds.max.y + CrateSize.y * .5f, trayBounds.center.z);
+                yield return TransferCrate(target, southRotation);
+            }
+            else for (float t = 0; t < .4f && trayRenderer != null; t += Time.deltaTime)
             {
                 var b = trayRenderer.bounds;
                 crate.transform.position = Vector3.Lerp(crate.transform.position, new Vector3(b.center.x, b.max.y + CrateSize.y * .5f, b.center.z), t / .4f);
@@ -352,15 +368,15 @@ namespace BorderRepair.RepairProps
             crateOnTray = true;
             yield return Jaw(0);
             yield return Fly(southRotation, CounterHover, CounterLane);
-            yield return Turn(southRotation, homeRotation, CounterLane);
-            yield return Turn(homeRotation, benchRotation, CounterLane);
+            yield return Turn(southRotation, benchRotation, CounterLane);
             yield return Fly(benchRotation, CounterLane, BenchLane, BenchHover);
             yield return Jaw(1);
             crateOnTray = false;
             float top = clinic.BenchTopWorldY > .5f ? clinic.BenchTopWorldY : BenchSpot.y;
             var rest = new Vector3(BenchSpot.x, top + CrateSize.y * .5f, BenchSpot.z);
             var from = crate.transform.position; var fromRotation = crate.transform.rotation;
-            for (float t = 0; t < .35f; t += Time.deltaTime)
+            if (InB1) yield return TransferCrate(rest, Quaternion.identity);
+            else for (float t = 0; t < .35f; t += Time.deltaTime)
             {
                 crate.transform.SetPositionAndRotation(Vector3.Lerp(from, rest, Mathf.SmoothStep(0, 1, t / .35f)),
                     Quaternion.Slerp(fromRotation, Quaternion.identity, t / .35f));
@@ -374,12 +390,39 @@ namespace BorderRepair.RepairProps
             yield return Jaw(0);
             yield return Fly(benchRotation, BenchHover, BenchLane);
             yield return Turn(benchRotation, homeRotation, BenchLane);
-            yield return Fly(homeRotation, BenchLane, WestLane, DockOut, homePosition);   // BenchLane -> WestLane at z 1.40..1.35
-            if (trayTaken && tray != null) { tray.PutBack(); trayTaken = false; }
+            if (InB1)
+                yield return Fly(homeRotation, BenchLane, EastLane, WestLane, DockOut, overDock, homePosition);
+            else
+                yield return Fly(homeRotation, BenchLane, WestLane, DockOut, homePosition);
+            ReturnTray();
             yield return Blend(v => { if (overlay != null) { overlay.RightWeight = v; overlay.LeftWeight = v; } }, 1, 0, .9f);
             robot.SetPositionAndRotation(homePosition, homeRotation);
             Busy = false;
             lastActivity = Time.unscaledTime;
+        }
+
+        void ReturnTray()
+        {
+            if (!trayTaken || tray == null) return;
+            tray.PutBack();
+            tray.HoldPoint = previousTrayHoldPoint;
+            previousTrayHoldPoint = null;
+            trayTaken = false;
+        }
+
+        // Lift vertically above the counter accessories, cross at tray height, then lower
+        // vertically inside the receiving footprint so a corner cannot cut through its rim.
+        IEnumerator TransferCrate(Vector3 target, Quaternion rotation)
+        {
+            Vector3 start = crate.transform.position;
+            float clearance = Mathf.Max(start.y, target.y) + .035f;
+            var aboveStart = new Vector3(start.x, clearance, start.z);
+            var aboveTarget = new Vector3(target.x, clearance, target.z);
+            var path = new[] { start, aboveStart, aboveTarget, target };
+            float length = clearance - start.y + Vector3.Distance(aboveStart, aboveTarget) + clearance - target.y;
+            var fromRotation = crate.transform.rotation;
+            yield return Blend(t => crate.transform.SetPositionAndRotation(Along(path, length * t),
+                Quaternion.Slerp(fromRotation, rotation, t)), 0f, 1f, length / Speed);
         }
 
         // Along the polyline at a steady speed, easing in and out over the whole run; the body banks a little into the motion.
@@ -416,6 +459,7 @@ namespace BorderRepair.RepairProps
 
         IEnumerator Turn(Quaternion from, Quaternion to, Vector3 at)
         {
+            if (Quaternion.Angle(from, to) < .1f) yield break;
             for (float t = 0; t < .7f; t += Time.deltaTime) { robot.SetPositionAndRotation(at, Quaternion.Slerp(from, to, Mathf.SmoothStep(0, 1, t / .7f))); yield return null; }
             robot.SetPositionAndRotation(at, to);
         }
@@ -475,20 +519,20 @@ namespace BorderRepair.RepairProps
 
         void Speak(float now)
         {
-            // The call, tutorial and the open or pinned service manual can all claim this corner.
+            // The call, tutorial and pinned technical reference can all claim this corner.
             var manual = RepairBenchV2Runtime.Current?.Manual;
             bool referenceVisible = manual != null && manual.gameObject.scene == gameObject.scene &&
                 (manual.ReaderOpen || manual.PointPinned);
-            bool onCall = referenceVisible || ClinicCallRuntime.Current != null && ClinicCallRuntime.Current.Active
+            bool cornerInUse = referenceVisible || ClinicCallRuntime.Current != null && ClinicCallRuntime.Current.Active
                 || ClinicTutorialRuntime.Current != null && ClinicTutorialRuntime.Current.Running;
-            if (onCall && card.gameObject.activeSelf)
+            if (cornerInUse && card.gameObject.activeSelf)
             {
                 // A call came in: its card takes this corner. The line that was up is said again afterwards.
                 if (speaking) { interrupted = line; hasInterrupted = true; speaking = false; }
                 card.gameObject.SetActive(false);
             }
             if (speaking && now - lineAt > lineHold) { speaking = false; quietAt = now; }
-            if (!speaking && (hasInterrupted || lines.Count > 0) && !onCall)
+            if (!speaking && (hasInterrupted || lines.Count > 0) && !cornerInUse)
             {
                 if (hasInterrupted) { line = interrupted; hasInterrupted = false; } else line = lines.Dequeue();
                 speaking = true; lineAt = now; lineHold = 1.8f + line.text.Length * .08f;

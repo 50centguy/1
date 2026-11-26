@@ -261,17 +261,12 @@ namespace BorderRepair.RepairProps.EditorTools
             // an oxygen bottle in the surgery bay's corner, between the radiator and the gantry
             Put(B1Piece(root, LabKit + "PF_OxigenTankBlue", 0, 1.45f, 4.9f, .005f, .05f));
 
-            // the back room through its door: a shelf on its far wall, cartons and storage boxes
-            var shelf = B1Piece(root, LabKit + "PF_Shelf", 180, 2.1f, 2.0f, .005f, 3.48f);
-            Put(shelf);
-            if (shelf != null)
-            {
-                var sb = KitBounds(shelf);
-                Put(B1Piece(root, LabKit + "PF_StorageBoxF", 180, 0, sb.center.x - .3f, sb.min.y + .02f, sb.center.z, .62f));
-                Put(B1Piece(root, LabKit + "PF_StorageBoxF", 174, 0, sb.center.x + .36f, sb.min.y + .02f, sb.center.z, .56f));
-            }
-            Put(B1Piece(root, LabKit + "PF_Boxes3m1", 12, .62f, 3.25f, .005f, 3.3f));
-            Put(B1Piece(root, LabKit + "PF_Boxes3m2", -14, 0, 3.95f, .005f, 3.3f, .62f));
+            Put(B1Piece(root, LabKit + "PF_Shelf", 90, 2f, WestShelfX, .005f, WestShelfZ));
+            Put(B1Piece(root, LabKit + "PF_StorageBoxF", 90, 0, WestShelfX, .025f, WestShelfZ - .30f, .62f));
+            Put(B1Piece(root, LabKit + "PF_StorageBoxF", 84, 0, WestShelfX, .025f, WestShelfZ + .36f, .56f));
+            Put(B1Piece(root, LabKit + "PF_Boxes3m1", 12, .62f, 1.55f, .005f, 5.36f));
+            Put(B1Piece(root, LabKit + "PF_Boxes3m2", -14, 0, 2.27f, .005f, 5.36f, .62f));
+            FitBedroomKitStock(root);
 
             // a paper pile on the window worktop, between the radio and the cactus
             var cabinets = B1Named("Under the window - low cabinets");

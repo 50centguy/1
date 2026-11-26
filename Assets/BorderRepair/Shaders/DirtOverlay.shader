@@ -8,6 +8,7 @@ Shader "BorderRepair/DirtOverlay"
         _DirtColor("Dirt color", Color) = (.32,.215,.105,1)
         _DirtAmount("Dirt opacity", Range(0,1)) = .95
         _DirtSmoothness("Dirt smoothness", Range(0,1)) = .07
+        _StainColorCutoff("Stain color cutoff", Vector) = (.04,.14,0,0)
     }
     SubShader
     {
@@ -33,6 +34,7 @@ Shader "BorderRepair/DirtOverlay"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 half4 _DirtColor;
+                half4 _StainColorCutoff;
                 half _DirtAmount, _DirtSmoothness;
             CBUFFER_END
             TEXTURE2D(_CleaningMask); SAMPLER(sampler_CleaningMask);
@@ -55,7 +57,7 @@ Shader "BorderRepair/DirtOverlay"
             {
                 // R = dirt left; G, B, A = a stain's own colour where there is one (blood, tape, a sticker), else zero.
                 half4 mask = SAMPLE_TEXTURE2D(_CleaningMask, sampler_CleaningMask, i.cleanUV);
-                half stain = smoothstep(.04h, .14h, max(mask.g, max(mask.b, mask.a)));
+                half stain = smoothstep(_StainColorCutoff.x, _StainColorCutoff.y, max(mask.g, max(mask.b, mask.a)));
                 half alpha = saturate(mask.r * lerp(_DirtAmount, 1, stain));
                 if (alpha < .004h) discard;
                 SurfaceData s = (SurfaceData)0;

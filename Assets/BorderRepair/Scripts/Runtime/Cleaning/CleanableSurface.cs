@@ -57,7 +57,8 @@ namespace BorderRepair.Cleaning
         /// <summary>Stains (blood, oil, glue) may leave this much of themselves behind and still count as cleaned.</summary>
         public const float StainSlack = .12f;
         // Clean = most of the dirt gone AND the stains dealt with: dusting around a blood stain does not finish the part.
-        public bool IsClean => data != null && Progress >= completionThreshold && data.StainLeft <= StainSlack;
+        public bool IsClean => data != null && (data.HasAuthoredPatches
+            ? data.AllAuthoredPatchesCleared : Progress >= completionThreshold && data.StainLeft <= StainSlack);
         public float StainLeft => data != null ? data.StainLeft : 0;
         /// <summary>What lies at this cleaning UV, or null where it is clean.</summary>
         public DirtKind? KindAt(Vector2 uv) => data?.KindAt(uv);
@@ -71,6 +72,15 @@ namespace BorderRepair.Cleaning
         public event Action<int> ProgressTier;
 
         public float RemainingAt(Vector2 uv) => data != null ? data.RemainingAt(uv) : 0;
+
+        // Labels can use the original authored exterior even where the cleaning lesson starts dirt-free.
+        public bool HasBakedDirtAt(Vector2 uv)
+        {
+            if (bakedDirt == null || bakedDirt.Length != resolution * resolution) return false;
+            int x = Mathf.Clamp((int)(uv.x * resolution), 0, resolution - 1);
+            int y = Mathf.Clamp((int)(uv.y * resolution), 0, resolution - 1);
+            return bakedDirt[y * resolution + x] >= 8;
+        }
         /// <summary>prefab 里序列化的是旧值；手感数值由清洁控制器统一设定。</summary>
         public void SetCompletionThreshold(float value) => completionThreshold = Mathf.Clamp(value, .5f, 1);
 
@@ -85,6 +95,21 @@ namespace BorderRepair.Cleaning
         }
 
         public bool SameIsland(Vector2 a, Vector2 b) => data != null && data.SameIsland(a, b);
+
+        public bool SetAuthoredPatches(byte[] density, byte[] kinds, Color32[] palette, Color dust)
+        {
+            if (!Ready || !overlay || data.HasAuthoredPatches) return false;
+            var authored = DirtMaskData.FromAuthoredPatches(resolution, uvCoverage, density, kinds, palette);
+            if (authored.AuthoredPatchLeft(DirtKind.Dust) == 0 || authored.AuthoredPatchLeft(DirtKind.Oil) == 0 ||
+                authored.AuthoredPatchLeft(DirtKind.Glue) == 0) return false;
+            data = authored;
+            completed = false;
+            tier = 0;
+            overlayMaterial.SetColor("_DirtColor", dust);
+            overlayMaterial.SetVector("_StainColorCutoff", new Vector4(.004f, .024f, 0, 0));
+            Upload();
+            return true;
+        }
 
         public void Configure(Renderer renderer, Mesh readableProbe, Material template, int size, byte[] coverage, int[] slots, int[] triangleMaterialSlots)
         {

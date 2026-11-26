@@ -55,6 +55,20 @@ namespace BorderRepair.RepairProps
         /// <summary>Where the part sits on screen (pixels) and the canvas-to-screen scale, for scripted pointers.</summary>
         public Vector2 AnchorScreen { get; private set; }
         public float CanvasScale => canvas != null ? canvas.scaleFactor : 1f;
+        // Project the active gesture tip at the authored contact depth so the physical red probe
+        // follows the same drag, miss and snap as the visor. The flow still owns the reading.
+        internal bool TryGetProbeSpot(Camera camera, out Vector3 spot)
+        {
+            spot = default;
+            if (current == null || Feel != PropFeel.Probe || logic == null) return false;
+            var pixel = camera.WorldToScreenPoint(AnchorWorld());
+            pixel.x += logic.ProbeTip.x * CanvasScale;
+            pixel.y += logic.ProbeTip.y * CanvasScale;
+            pixel.z -= .006f;
+            spot = camera.ScreenToWorldPoint(pixel);
+            return true;
+        }
+
         public string PromptText => prompt != null ? prompt.text : "";
         public string MessageText => message != null ? message.text : "";
         public bool WidgetShowing => widget != null && widget.gameObject.activeSelf;

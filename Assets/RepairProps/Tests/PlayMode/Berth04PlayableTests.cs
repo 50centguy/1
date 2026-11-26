@@ -277,7 +277,7 @@ namespace BorderRepair.RepairProps.Tests
                 Assert.That(Vector3.Distance(actual, expected), Is.LessThan(.06f), what + " at " + actual.ToString("F2") + ", the B1 has it at " + expected.ToString("F2"));
             Near(Root("RepairBenchV2").position, new Vector3(-.95f, .02f, .51f), "bench");
             Near(Root("TradeCounterV2").position, new Vector3(-.54f, 0, -3.54f), "counter");
-            Near(Root("DockCornerV2").position, new Vector3(-.22f, 0, -.66f), "dock corner");
+            Near(Root("DockCornerV2").position, new Vector3(.755f, 0, -.66f), "dock corner beside the paint bay");
             var table = Root("SurgeryTableV2").GetComponentsInChildren<Transform>(true).First(t => t.name.StartsWith("Ref_Origin", StringComparison.Ordinal));
             Near(new Vector3(table.position.x, 0, table.position.z), new Vector3(3.93f, 0, 1.35f), "surgery table");
             var receive = Object.FindObjectsByType<ClinicTradeZone>(FindObjectsSortMode.None).First(z => z.Action == ClinicTradeAction.Receive);

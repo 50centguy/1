@@ -52,6 +52,7 @@ namespace BorderRepair.RepairProps
         const int MaxChoices = 4;
         const float CardHeight = 206, ChoiceRow = 30;
         float modeAt, lineAt, lineHold, sceneStart, lastHangup;
+        float surgeryPausedAt = -1f;
         UnifiedClinicDirector clinic;
         Font font, mono, kana;
         Canvas canvas;
@@ -88,7 +89,7 @@ namespace BorderRepair.RepairProps
         {
             Current = this;
             // While replies are up, 1-4 pick a reply and must not also switch the dock's fixed cameras.
-            BorderRepair.FirstOrder.FirstOrderInput.NumberKeysClaimed = () => Current != null && Current.Choosing;
+            BorderRepair.FirstOrder.FirstOrderInput.NumberKeysClaimed = () => Current != null && Current.Choosing && !SurgeryCloseupRuntime.B1Open;
             sceneStart = Time.unscaledTime;
             font = RepairPropCyberStyle.UiFontOr(UIFontProvider.GetCjkFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf")));
             mono = RepairPropCyberStyle.Mono != null ? RepairPropCyberStyle.Mono : font;
@@ -186,7 +187,7 @@ namespace BorderRepair.RepairProps
         public bool Begin(string id, bool force = false)
         {
             var next = Find(id);
-            if (next == null || mode != Mode.Idle || (!force && played.Contains(id))) return false;
+            if (SurgeryCloseupRuntime.B1Open || next == null || mode != Mode.Idle || (!force && played.Contains(id))) return false;
             played.Add(id);
             call = next; mode = Mode.Ringing; modeAt = Time.unscaledTime;
             runner = new DialogueRunner(call, new World(this), SetFlag);
@@ -201,7 +202,7 @@ namespace BorderRepair.RepairProps
 
         public void Pickup()
         {
-            if (mode != Mode.Ringing) return;
+            if (mode != Mode.Ringing || SurgeryCloseupRuntime.B1Open) return;
             mode = Mode.Talking; modeAt = Time.unscaledTime;
             if (audioSource != null) { audioSource.Stop(); audioSource.loop = false; audioSource.PlayOneShot(blip); }
             Advance();
@@ -225,7 +226,7 @@ namespace BorderRepair.RepairProps
         /// <summary>Picks reply i (0-based): the player says it, then the call follows where it leads.</summary>
         public void Choose(int i)
         {
-            if (!Choosing) return;
+            if (!Choosing || SurgeryCloseupRuntime.B1Open) return;
             var choice = runner.Choose(i);
             if (choice == null) return;
             ShowChoices();
@@ -269,8 +270,27 @@ namespace BorderRepair.RepairProps
         void Update()
         {
             if (TwoNightRun.Current != playedFor) { playedFor = TwoNightRun.Current; played.Clear(); flags.Clear(); }
-            if (mode == Mode.Idle) { Trigger(); return; }
             float now = Time.unscaledTime;
+            if (SurgeryCloseupRuntime.B1Open)
+            {
+                if (surgeryPausedAt < 0f)
+                {
+                    surgeryPausedAt = now;
+                    card.gameObject.SetActive(false);
+                    audioSource.Pause();
+                }
+                return;
+            }
+            if (surgeryPausedAt >= 0f)
+            {
+                float paused = now - surgeryPausedAt;
+                modeAt += paused;
+                lineAt += paused;
+                surgeryPausedAt = -1f;
+                card.gameObject.SetActive(Active);
+                audioSource.UnPause();
+            }
+            if (mode == Mode.Idle) { Trigger(); return; }
             var keyboard = Keyboard.current;
             bool key = !ClinicStartScreenRuntime.Blocking && keyboard != null && keyboard.tKey.wasPressedThisFrame
                 && !BorderRepair.FirstOrder.FirstOrderInput.TextInputFocused;   // typing a t in a field is not answering

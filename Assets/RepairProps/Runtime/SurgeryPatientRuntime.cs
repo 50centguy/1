@@ -345,7 +345,7 @@ namespace BorderRepair.RepairProps
         // ------------------------------------------------------------------------------------------------ placeholder body
         void Build()
         {
-            patient = new GameObject("SurgeryPatient_Luo (placeholder)");
+            patient = new GameObject("SurgeryPatient_Morita");
             SceneManager.MoveGameObjectToScene(patient, gameObject.scene);
             if (material == null) { material = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "SurgeryPatient_Placeholder" }; material.SetFloat("_Smoothness", .2f); }
             var skin = new Color(.80f, .63f, .50f); var jacket = new Color(.18f, .24f, .36f); var trousers = new Color(.34f, .35f, .28f);
@@ -408,6 +408,7 @@ namespace BorderRepair.RepairProps
                 site.AddComponent<SurgeryTableControl>().Configure(SurgeryControlKind.Patient, "森田的右臂");
                 site.SetActive(false);
             }
+            patient.AddComponent<MoritaPatientArt>().Mount(this);
             foreach (var r in patient.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         }
 

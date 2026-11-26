@@ -9,24 +9,25 @@ using Object = UnityEngine.Object;
 namespace BorderRepair.RepairProps.EditorTools
 {
     // A back room behind the B1 (Docs/Art/INTERIOR_B1_PASS.md section 25.12): a steel door in the back wall right of
-    // UNIT 07's dock (x 1.45..2.35, where the wall was bare), standing open into a small store room the night clerk also
+    // UNIT 07's dock, standing open into the stockroom where the night clerk also
     // sleeps in: steel shelving of stock and parts along the back, a folding cot, a crate for a bedside table, a spare
     // chassis under a tarp, a coat on a hook, one bare bulb. The walls, floor and ceiling are the B1's own pieces again,
     // so they match and collide. The runtime room (ClinicLayout.room) takes the back room in, so the join treats it as
     // indoors (lighting, culling) and the snow stays out.
     public static partial class ExteriorDistrictPass
     {
-        const float DoorX0 = 1.45f, DoorX1 = 2.35f, DoorTop = 2.05f;
-        static readonly Bounds BackRoomInside = new Bounds(new Vector3(1.45f, 1.22f, 4.0f), new Vector3(4.1f, 2.45f, 2.4f));   // x -.6..3.5, z 2.8..5.2
+        const float DoorX0 = 1.30f, DoorX1 = 2.50f, DoorTop = 2.05f;
+        // Keep the clinic stations and east wall anchored. Additional floor lies west and north of the former stockroom.
+        static readonly Bounds BackRoomInside = new Bounds(new Vector3(1.125f, 1.22f, 4.275f), new Vector3(4.75f, 2.45f, 2.95f));
         static Bounds PlayableRoom { get { var b = B1Room; var r = BackRoomInside; r.Expand(.4f); b.Encapsulate(r); return b; } }
 
-        static void BackRoom(Transform holder)
+        static Transform BackRoom(Transform holder)
         {
             var all = holder.GetComponentsInChildren<Transform>(true);
             var shell = all.FirstOrDefault(t => t.name.StartsWith("01 Basement shell", StringComparison.Ordinal));
             Transform Piece(string name) => shell == null ? null : shell.Cast<Transform>().FirstOrDefault(t => t.name == name);
             var back = Piece("Back wall"); var leftWall = Piece("Left wall"); var slab = Piece("Basement concrete slab"); var ceiling = Piece("Ceiling");
-            if (back == null || leftWall == null || slab == null || ceiling == null) { log.Append("back room: shell pieces missing\n"); return; }
+            if (back == null || leftWall == null || slab == null || ceiling == null) { log.Append("back room: shell pieces missing\n"); return null; }
             var wb = back.GetComponent<Renderer>().bounds;
             var g = new GameObject("Back room - store and night shift (generated)").transform;
             g.SetParent(shell, true);
@@ -79,7 +80,7 @@ namespace BorderRepair.RepairProps.EditorTools
             Box("Door jamb", d, new Vector3(DoorX1 - .03f, DoorTop * .5f, wb.center.z), new Vector3(.06f, DoorTop, wb.size.z + .04f), steel);
             Box("Door head", d, new Vector3((DoorX0 + DoorX1) * .5f, DoorTop - .03f, wb.center.z), new Vector3(DoorX1 - DoorX0, .06f, wb.size.z + .04f), steel);
             var hinge = new Vector3(DoorX1 - .07f, 0, wb.max.z + .03f);
-            var open = new Vector3(-Mathf.Cos(115 * Mathf.Deg2Rad), 0, Mathf.Sin(115 * Mathf.Deg2Rad));   // past square, the way clear
+            var open = new Vector3(-Mathf.Cos(96 * Mathf.Deg2Rad), 0, Mathf.Sin(96 * Mathf.Deg2Rad));   // clear the wider opening and the foot of the cot
             var leafRot = Quaternion.LookRotation(Vector3.Cross(open, Vector3.up));
             float leafW = DoorX1 - DoorX0 - .14f;
             var leaf = Box("Door leaf, open", d, hinge + open * (leafW * .5f) + Vector3.up * (DoorTop - .06f) * .5f, new Vector3(leafW, DoorTop - .08f, .045f), doorPaint, leafRot);
@@ -128,10 +129,10 @@ namespace BorderRepair.RepairProps.EditorTools
             Box("Pillow", cot, cc + new Vector3(0, .54f, .74f), new Vector3(.48f, .1f, .3f), pillow, Quaternion.Euler(0, 6f, 0));
             var cotBlock = Box("Cot - collider", cot, cc + Vector3.up * .3f, new Vector3(.76f, .6f, 1.92f), steel);
             cotBlock.GetComponent<Renderer>().enabled = false; cotBlock.AddComponent<BoxCollider>();
-            var crate = Box("Crate, bedside", cot, new Vector3(x1 - .4f, .22f, z1 - 2.25f + .1f), new Vector3(.44f, .44f, .38f), wood);
+            var crate = Box("Crate, bedside", cot, new Vector3(x1 - .4f, .22f, z1 - 2.28f), new Vector3(.44f, .44f, .38f), wood);
             solid.Add(crate);
-            Cyl("Thermos", cot, new Vector3(x1 - .48f, .56f, z1 - 2.12f), .045f, .24f, steel);
-            Box("Paperback", cot, new Vector3(x1 - .3f, .45f, z1 - 2.2f), new Vector3(.12f, .025f, .18f), cardDark, Quaternion.Euler(0, 20f, 0));
+            Cyl("Thermos", cot, new Vector3(x1 - .48f, .56f, z1 - 2.25f), .045f, .24f, steel);
+            Box("Paperback", cot, new Vector3(x1 - .3f, .45f, z1 - 2.33f), new Vector3(.12f, .025f, .18f), cardDark, Quaternion.Euler(0, 20f, 0));
             var bulbAt = new Vector3(ins.center.x - .1f, top - .38f, ins.center.z);
             Rod("Bulb flex", g, new Vector3(bulbAt.x, top, bulbAt.z), bulbAt + Vector3.up * .05f, .006f, steel);
             Sphere("Bulb", g, bulbAt, .045f, bulbGlass);
@@ -141,19 +142,23 @@ namespace BorderRepair.RepairProps.EditorTools
             light.type = LightType.Point; light.color = new Color(1f, .72f, .42f); light.intensity = 1.5f; light.range = 4.2f;
             light.shadows = LightShadows.None;
 
-            // A spare chassis under a tarp in the west corner by the door; a coat on a hook, boots under it.
+            // A spare chassis under a tarp in the west corner by the door.
             var tarpC = new Vector3(x0 + .5f, 0, z0 + .55f);
             solid.Add(Box("Spare chassis under a tarp", g, tarpC + Vector3.up * .48f, new Vector3(.66f, .96f, .58f), tarp, Quaternion.Euler(0, 9f, 0)));
             Box("Tarp, over the top", g, tarpC + Vector3.up * 1.0f, new Vector3(.5f, .14f, .46f), tarp, Quaternion.Euler(4f, 9f, 3f));
             Box("Tarp hem", g, tarpC + Vector3.up * .06f, new Vector3(.76f, .12f, .68f), tarp, Quaternion.Euler(0, 9f, 0));
-            Box("Coat hook", g, new Vector3(x0 + .02f, 1.62f, z0 + 1.45f), new Vector3(.06f, .03f, .03f), steel);
-            Box("Work coat on the hook", g, new Vector3(x0 + .08f, 1.2f, z0 + 1.45f), new Vector3(.12f, .82f, .42f), coat, Quaternion.Euler(0, 0, -3f));
-            Box("Boot", g, new Vector3(x0 + .14f, .07f, z0 + 1.35f), new Vector3(.12f, .14f, .28f), tyreLike());
-            Box("Boot", g, new Vector3(x0 + .16f, .07f, z0 + 1.6f), new Vector3(.12f, .14f, .28f), tyreLike(), Quaternion.Euler(0, 12f, 0));
+            // Hang the coat on the bedroom face of the entry wall, beside the jamb.
+            const float coatX = .70f;
+            Box("Coat hook", g, new Vector3(coatX, 1.62f, z0 + .02f), new Vector3(.03f, .03f, .06f), steel);
+            Box("Work coat on the hook", g, new Vector3(coatX, 1.2f, z0 + .08f), new Vector3(.42f, .82f, .12f), coat, Quaternion.Euler(-3f, 0, 0));
+            Box("Boot", g, new Vector3(coatX - .10f, .07f, z0 + .20f), new Vector3(.12f, .14f, .28f), tyreLike());
+            Box("Boot", g, new Vector3(coatX + .12f, .07f, z0 + .21f), new Vector3(.12f, .14f, .28f), tyreLike(), Quaternion.Euler(0, 12f, 0));
             foreach (var go in solid) go.AddComponent<BoxCollider>();
+            DressNightRest(g);
             log.Append("back room: door x ").Append(DoorX0).Append("..").Append(DoorX1).Append(" to ").Append(DoorTop).Append(" m, room x ")
                 .Append(x0).Append("..").Append(x1).Append(" z ").Append(z0.ToString("F2")).Append("..").Append(z1).Append(", ")
                 .Append(g.GetComponentsInChildren<Renderer>().Length).Append(" parts, bulb amber 1.5\n");
+            return g;
         }
 
         static Material tyreLike() => Lit("Street - tyre", Hex("#161819"), .2f);

@@ -115,6 +115,14 @@ namespace BorderRepair.RepairProps
                 menu.OfferReturn(Current.ResumeOrder);
                 return;
             }
+            if (mode == LoadSceneMode.Single &&
+                (scene.name == TwoNightScenes.Menu || scene.name == TwoNightScenes.ClinicMenu) &&
+                CanLoad(Berth04Playable.EntryScene) && CanLoad(Berth04Playable.PlayableClinicScene) &&
+                CanLoad(Berth04Playable.DistrictScene))
+            {
+                var menu = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<TwoNightMenu>()).FirstOrDefault();
+                if (menu != null) menu.OfferBerthClinic(() => Return(Berth04Playable.EntryScene));
+            }
             // Also support callers that load the shared clinic directly from its menu.
             if (scene.name == TwoNightScenes.Clinic && ReturnScenePath != null && CanLoad(ReturnScenePath))
             {

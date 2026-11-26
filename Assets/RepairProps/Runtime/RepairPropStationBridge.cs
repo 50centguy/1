@@ -108,6 +108,7 @@ namespace BorderRepair.RepairProps
             if (Application.isPlaying && clinic != null && clinic.Station == station && clinic.InspectionOnBench)
             {
                 station.Inspector.SetBenchMounted(true);
+                ReceiverShellCleaning.Apply(this, clinic);
                 BenchPresentation = gameObject.AddComponent<RepairPropBenchPresentation>();
                 BenchPresentation.Initialize(flow, clinic);
                 Labels = gameObject.AddComponent<RepairPropLabels>();

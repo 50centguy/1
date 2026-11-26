@@ -59,7 +59,8 @@ namespace BorderRepair.RepairProps
 
         Canvas canvas;
         GameObject help, tagBox;
-        Text nowText;
+        Text nowText, cleaningHelp;
+        string defaultCleaningHelp;
         CanvasGroup tagGroup;
         float tagUntil, nextNowRefresh;
         bool wasBlocked;
@@ -149,6 +150,10 @@ namespace BorderRepair.RepairProps
             {
                 nextNowRefresh = now + .5f;
                 nowText.text = "现在：" + NowText();
+                if (cleaningHelp != null)
+                    cleaningHelp.text = RepairBenchV2Runtime.Current != null && RepairBenchV2Runtime.Current.StagedCleaning
+                        ? "点桌上的工具拿起 · 按住左键擦拭 · 点另一件切换 · 右键放下"
+                        : defaultCleaningHelp;
             }
             // Nothing on screen: the canvas costs nothing and stays out of the frame.
             canvas.enabled = tagVisible || HelpVisible;
@@ -197,6 +202,7 @@ namespace BorderRepair.RepairProps
                     Place(key.rectTransform, 34, y, 170, rowHeight); key.text = row[0];
                     var what = Label("What", panel, font, 16, new Color(.86f, .88f, .84f), TextAnchor.MiddleLeft);
                     Place(what.rectTransform, 210, y, width - 232, rowHeight); what.text = row[1];
+                    if (row[0] == "清洁工具") { cleaningHelp = what; defaultCleaningHelp = row[1]; }
                 }
                 y -= rowHeight;
             }

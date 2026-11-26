@@ -33,6 +33,8 @@ namespace BorderRepair.RepairProps.Cosmetics
         RawImage preview;
         LayoutElement rootSize;
         RectTransform header;
+        Text heading, transferHint;
+        Button takeFromBench, takeFromBooth;
         string lastStatus;
         readonly Vector3[] slotCorners = new Vector3[4];
 
@@ -95,7 +97,7 @@ namespace BorderRepair.RepairProps.Cosmetics
                 root.sizeDelta = new Vector2(0, 700);
             }
             header = Row(root, 24);
-            Label(header, "外观", 0);
+            heading = Label(header, "外观", 0);
             collapse = Command(header, "-", () =>
             {
                 collapsed = !collapsed;
@@ -103,6 +105,14 @@ namespace BorderRepair.RepairProps.Cosmetics
                 dropdown.Hide();
                 Refresh();
             }, 30);
+            if (!vr && owner.Transfer != null)
+            {
+                takeFromBooth = Command(header, "拿回维修台", () => this.owner.Transfer.TakeFromBooth(), 112);
+                transferHint = Label(root, "", 0);
+                var hintSize = transferHint.GetComponent<LayoutElement>();
+                hintSize.minHeight = hintSize.preferredHeight = 38;
+                takeFromBench = Command(root, "拿起去涂装", () => this.owner.Transfer.TakeFromBench());
+            }
             var content = Rect("内容", root);
             body = content.gameObject;
             var column = body.AddComponent<VerticalLayoutGroup>();
@@ -188,18 +198,31 @@ namespace BorderRepair.RepairProps.Cosmetics
                 // Hosted by the desktop repair workspace: shown only on its appearance page, docked in its slot.
                 // While that workspace is hidden (the parts shop is over it) the editor hides too, instead of
                 // falling back to its standalone corner.
-                bool hosted = !vr && RepairPropWorkspaceLayout.Hosting;
+                var transfer = !vr ? owner.Transfer : null;
+                bool atBooth = transfer != null && transfer.AtBooth;
+                bool pickupPage = transfer != null && !atBooth;
+                bool hosted = !vr && !atBooth && RepairPropWorkspaceLayout.Hosting;
                 bool workspace = !vr && RepairPropWorkspaceLayout.Host != null;
                 var slot = hosted ? RepairPropWorkspaceLayout.AppearanceSlot : null;
-                root.gameObject.SetActive(isActiveAndEnabled && (vr ||
-                    owner.Clinic != null && owner.Clinic.ConsoleOpen && owner.Flow != null && (!workspace || slot != null)));
-                if (hosted) collapsed = false;
-                header.gameObject.SetActive(!hosted);
-                modes[0].GetComponentInChildren<Text>().text = hosted ? "浏览" : "维修";
+                root.gameObject.SetActive(isActiveAndEnabled && (vr || atBooth ||
+                    (transfer == null || !transfer.Carrying) && owner.Clinic != null && owner.Clinic.ConsoleOpen && owner.Flow != null && (!workspace || slot != null)));
+                if (hosted || atBooth) collapsed = false;
+                header.gameObject.SetActive(!hosted && !pickupPage);
+                collapse.gameObject.SetActive(!atBooth);
+                heading.text = atBooth ? "涂装台" : "外观";
+                if (transfer != null)
+                {
+                    takeFromBooth.gameObject.SetActive(atBooth);
+                    takeFromBench.gameObject.SetActive(pickupPage);
+                    takeFromBench.interactable = transfer.CanTakeFromBench;
+                    transferHint.gameObject.SetActive(pickupPage);
+                    transferHint.text = transfer.CanTakeFromBench ? "拿起物件，带到维修台右侧转角的涂装罩。" : owner.Feedback;
+                }
+                modes[0].GetComponentInChildren<Text>().text = hosted || atBooth ? "浏览" : "维修";
                 if (!owner.Available) confirming = false;
-                body.SetActive(!collapsed);
+                body.SetActive(!collapsed && !pickupPage);
                 collapse.GetComponentInChildren<Text>().text = collapsed ? "+" : "-";
-                float height = collapsed ? 40 * unit : vr ? 700 : 338;
+                float height = pickupPage ? 88 : collapsed ? 40 * unit : vr ? 700 : 338;
                 rootSize.preferredHeight = rootSize.minHeight = height;
                 if (!vr)
                 {
@@ -216,8 +239,8 @@ namespace BorderRepair.RepairProps.Cosmetics
                     }
                     else
                     {
-                        root.anchoredPosition = new Vector2(12, 86);
-                        root.sizeDelta = new Vector2(Mathf.Min(440, Mathf.Max(0, canvasRect.rect.width - 24)), height);
+                        root.anchoredPosition = new Vector2(12, atBooth ? 16 : 86);
+                        root.sizeDelta = new Vector2(Mathf.Min(atBooth ? 308 : 440, Mathf.Max(0, canvasRect.rect.width - 24)), height);
                     }
                 }
                 else root.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
@@ -254,6 +277,16 @@ namespace BorderRepair.RepairProps.Cosmetics
                 cancel.gameObject.SetActive(confirming);
                 confirm.interactable = available;
                 string message = owner.Feedback;
+                if (atBooth && (owner.Mode == CosmeticMode.Off || string.IsNullOrEmpty(message)))
+                {
+                    message = owner.Mode switch
+                    {
+                        CosmeticMode.Spray => "选颜色后，按住鼠标左键沿外壳移动。",
+                        CosmeticMode.Decal => "选择图案，再点击外壳贴一次。",
+                        CosmeticMode.Replace => "选一张图片，点击外壳局部或「整壳换图」。",
+                        _ => "选择喷涂、贴花或换图。完成后拿回维修台。"
+                    };
+                }
                 if (!string.IsNullOrEmpty(message)) message += "\n";
                 message += CosmeticCatalog.Feedback;
                 if (message != lastStatus)

@@ -217,7 +217,27 @@ namespace BorderRepair.RepairProps
             // Shoulders and carriages move (the carriages turn round the ring when an arm is driven).
             StaticRenderers = V2StaticBatch.Combine(gantry, t => t.name.EndsWith("_Shoulder", StringComparison.Ordinal)
                 || t.name.StartsWith("BGT_Carriage_", StringComparison.Ordinal) || t.name.StartsWith("BGT_Column_", StringComparison.Ordinal));
+            if (gameObject.scene.path == RepairBenchV2Runtime.PlayableClinicPath && lamp != null)
+            {
+                lamp.spotAngle = 32f;
+                lamp.innerSpotAngle = 20f;
+                AimLamp(floor - Vector3.Cross(Vector3.up, headDir) * .26f + headDir * .07f + Vector3.up * .92f);
+            }
             Pose(0);
+        }
+
+        void AimLamp(Vector3 target)
+        {
+            lamp.transform.rotation = Quaternion.LookRotation(target - lamp.transform.position, gantry.transform.forward);
+        }
+
+        void LateUpdate()
+        {
+            var patient = SurgeryPatientRuntime.Current;
+            if (lamp != null && gameObject.scene.path == RepairBenchV2Runtime.PlayableClinicPath &&
+                patient != null && patient.PhaseNow == SurgeryPatientRuntime.Phase.Secured &&
+                SurgeryProcedureRuntime.Current != null)
+                AimLamp(SurgeryProcedureRuntime.Current.TargetPoint(SurgeryProcedureRuntime.Whole));
         }
 
         public void Activate(SurgeryControlKind kind)

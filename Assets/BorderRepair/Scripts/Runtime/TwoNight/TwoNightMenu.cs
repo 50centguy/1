@@ -41,6 +41,18 @@ namespace BorderRepair.TwoNight
             if (note != null) note.anchoredPosition = new Vector2(370, -450);
         }
 
+        public void OfferBerthClinic(UnityEngine.Events.UnityAction enter)
+        {
+            TwoNightUi.Button(NewButton.transform.parent, "EnterBerthClinic", "进入 B1 诊所（第一晚）",
+                font, new Vector2(40, -434), new Vector2(300, 42), () =>
+                {
+                    TwoNightRun.NewGame(economy, true);
+                    enter();
+                }, true);
+            var note = NewButton.transform.parent.Find("Note") as RectTransform;
+            if (note != null) note.anchoredPosition = new Vector2(370, -450);
+        }
+
         Text status;
         GameObject confirm;
 

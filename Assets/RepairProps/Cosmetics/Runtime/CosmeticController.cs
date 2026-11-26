@@ -25,14 +25,16 @@ namespace BorderRepair.RepairProps.Cosmetics
         public UnifiedClinicDirector Clinic {get;private set;}
         public CosmeticItem Item {get;private set;}
         public RepairPropFlow Flow {get;private set;}
+        public B1BoothTransfer Transfer { get; private set; }
         public Func<bool> VrGate;
         public bool Available=>Clinic!=null && Clinic.Initialized && Flow!=null && Item!=null &&
             Flow.Session!=null && Flow.Session==Clinic.Station.Session && !Flow.Completed &&
             Flow.Session.Stage==RepairStage.Inspect && Clinic.Station.Inspector.CurrentItem==Flow.gameObject &&
-            Clinic.ConsoleOpen && Clinic.TradeState==ClinicTradeState.InRepair && !Clinic.Carrying &&
-            !Clinic.Station.InputLocked && Clinic.Station.CanClaimBench(this) && !Clinic.Counter.DialogueVisible &&
+            Clinic.TradeState==ClinicTradeState.InRepair && !Clinic.Carrying && !Clinic.Counter.DialogueVisible &&
             Flow.GetState("power")==0 && Flow.GetState("fixture")==0 && Flow.IsAssembled &&
-            (IsVR ? VrGate!=null&&VrGate() : Clinic.Station.Inspector.isActiveAndEnabled && Clinic.Station.Inspector.InteractionEnabled);
+            (Transfer != null && !IsVR ? Transfer.AtBooth :
+                Clinic.ConsoleOpen && !Clinic.Station.InputLocked && Clinic.Station.CanClaimBench(this) &&
+                (IsVR ? VrGate!=null&&VrGate() : Clinic.Station.Inspector.isActiveAndEnabled && Clinic.Station.Inspector.InteractionEnabled));
         CosmeticPanel desktopPanel;
         bool oldTint,oldScan,claimed;
         float nextStamp;
@@ -57,6 +59,8 @@ namespace BorderRepair.RepairProps.Cosmetics
         {
             Clinic=FindFirstObjectByType<UnifiedClinicDirector>();
             CosmeticCatalog.Reload();
+            if (gameObject.scene.path == Berth04Playable.PlayableClinicScene && !UnityEngine.XR.XRSettings.isDeviceActive)
+                Transfer = gameObject.AddComponent<B1BoothTransfer>();
             // A separate VR adapter will attach the same panel to its tracked-device canvas.
             if(gameObject.scene.path!="Assets/RepairPropsVR/Scenes/RepairProps_Clinic_VR.unity")
             {desktopPanel=gameObject.AddComponent<CosmeticPanel>();desktopPanel.Initialize(this);}
@@ -74,7 +78,8 @@ namespace BorderRepair.RepairProps.Cosmetics
                 SetMode(CosmeticMode.Off);Flow=next;Item=null;
                 if(Flow!=null)
                 {
-                    Item=root.GetComponent<CosmeticItem>() ?? root.AddComponent<CosmeticItem>();
+                    Item=root.GetComponent<CosmeticItem>();
+                    if(Item==null) Item=root.AddComponent<CosmeticItem>();
                     Item.Configure(Flow);
                 }
                 Changed?.Invoke();
@@ -82,13 +87,14 @@ namespace BorderRepair.RepairProps.Cosmetics
             if(Mode!=CosmeticMode.Off && !Available) SetMode(CosmeticMode.Off);
             if(!Available && Mode==CosmeticMode.Off && Flow!=null)
                 Feedback=Flow.GetState("power")!=0 || Flow.GetState("fixture")!=0 ? "涂装前请关机并拔下测试连接。" :
-                    !Flow.IsAssembled ? "复装外壳后可涂装。" : "请将物品放在维修台。";
+                    !Flow.IsAssembled ? "复装外壳后可涂装。" : Transfer!=null ? "带到转角涂装台后可编辑外壳。" : "请将物品放在维修台。";
             if(!IsVR && Mode!=CosmeticMode.Off)
             {
                 var point=RepairInput.PointerPosition;
                 bool blocked=RepairInput.RightHeld || OverUI(point) ||
                     desktopPanel!=null && desktopPanel.BlocksPointer(point);
-                var cam=Clinic.Station.Inspector.ViewCamera;
+                var cam=Transfer!=null && Transfer.AtBooth ? Transfer.PaintCamera : Clinic.Station.Inspector.ViewCamera;
+                if(cam==null) {SetMode(CosmeticMode.Off);return;}
                 ProcessRay(cam.ScreenPointToRay(point),RepairInput.LeftHeld,
                     blocked||!cam.pixelRect.Contains(point),Vector3.Distance(cam.transform.position,root.transform.position)+1);
             }
@@ -101,7 +107,7 @@ namespace BorderRepair.RepairProps.Cosmetics
             if(mode!=CosmeticMode.Off && !Available) return false;
             Item?.EndStroke();heldPreviously=false;waitForRelease=true;
             var station=Clinic!=null ? Clinic.Station : null;
-            if(Mode==CosmeticMode.Off && mode!=CosmeticMode.Off && station!=null)
+            if(Mode==CosmeticMode.Off && mode!=CosmeticMode.Off && station!=null && Transfer==null)
             {
                 oldTint=station.Scanner.ShowScannedTint;
                 oldScan=station.Session.ScanModeActive;

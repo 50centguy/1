@@ -24,6 +24,64 @@ namespace BorderRepair.Cleaning
         /// <summary>Share of the stains (blood, oil, glue) still on the surface, 0..1. Dust does not count.</summary>
         public float StainLeft => stainInitial <= 0 ? 0 : Mathf.Clamp01((float)(stainRemaining / stainInitial));
 
+        const float VisiblePatchDensity = .30f;
+        double[] authoredInitial, authoredRemaining;
+        int[] authoredInitialVisible, authoredRemainingVisible;
+        public bool HasAuthoredPatches => authoredInitial != null;
+
+        public float AuthoredPatchLeft(DirtKind patch)
+        {
+            int i = (int)patch;
+            return !HasAuthoredPatches || authoredInitial[i] <= 0 ? 0 :
+                Mathf.Clamp01((float)(authoredRemaining[i] / authoredInitial[i]));
+        }
+
+        public bool AuthoredPatchCleared(DirtKind patch)
+        {
+            int i = (int)patch;
+            return HasAuthoredPatches && AuthoredPatchLeft(patch) <= .08f &&
+                authoredRemainingVisible[i] <= Mathf.Max(3, authoredInitialVisible[i] / 50);
+        }
+
+        public bool AllAuthoredPatchesCleared => AuthoredPatchCleared(DirtKind.Dust) &&
+            AuthoredPatchCleared(DirtKind.Oil) && AuthoredPatchCleared(DirtKind.Glue) &&
+            AuthoredPatchCleared(DirtKind.Blood);
+
+        public static DirtMaskData FromAuthoredPatches(int size, byte[] coverage, byte[] density,
+            byte[] kinds, Color32[] palette)
+        {
+            var data = new DirtMaskData(size, coverage, density);
+            data.kind = (byte[])kinds.Clone();
+            data.stain = new Color32[density.Length];
+            data.authoredInitial = new double[palette.Length];
+            data.authoredRemaining = new double[palette.Length];
+            data.authoredInitialVisible = new int[palette.Length];
+            data.authoredRemainingVisible = new int[palette.Length];
+            for (int i = 0; i < density.Length; i++)
+                if (density[i] != 0 && coverage[i] != 0) data.stain[i] = palette[kinds[i]];
+            data.Reset();
+            return data;
+        }
+
+        void RecountAuthoredPatches()
+        {
+            if (!HasAuthoredPatches) return;
+            Array.Clear(authoredInitial, 0, authoredInitial.Length);
+            Array.Clear(authoredRemaining, 0, authoredRemaining.Length);
+            Array.Clear(authoredInitialVisible, 0, authoredInitialVisible.Length);
+            Array.Clear(authoredRemainingVisible, 0, authoredRemainingVisible.Length);
+            for (int i = 0; i < coverage.Length; i++)
+            {
+                if (coverage[i] == 0 || initial[i] <= 0) continue;
+                int k = kind[i];
+                double weight = coverage[i] / 255.0;
+                authoredInitial[k] += initial[i] * weight;
+                authoredRemaining[k] += remaining[i] * weight;
+                if (initial[i] >= VisiblePatchDensity) authoredInitialVisible[k]++;
+                if (remaining[i] >= VisiblePatchDensity) authoredRemainingVisible[k]++;
+            }
+        }
+
         /// <summary>How well a method takes a kind of dirt off (1 = the right one). A dry cloth is for dust; blood and oil
         /// need solvent; glue is scraped. The wrong one still does a little, so nothing is ever stuck.</summary>
         public static float Bite(CleanMethod method, DirtKind what)
@@ -207,7 +265,7 @@ namespace BorderRepair.Cleaning
                     if (stain[i].r == 0 && stain[i].g == 0 && stain[i].b == 0) StainTexels++;
                     stain[i] = colour; kind[i] = (byte)DirtKind.Glue; WritePixel(i); laid = true;
                 }
-            if (laid) { StainCounts[2]++; RecountStains(); }
+            if (laid) { StainCounts[2]++; RecountStains(); RecountAuthoredPatches(); }
             return laid;
         }
 
@@ -234,11 +292,19 @@ namespace BorderRepair.Cleaning
                     int i = py * Resolution + px;
                     if (isolateIsland && regions[i] != region) continue;
                     float falloff = 1 - Mathf.SmoothStep(.45f, 1, distance);
-                    float bite = method == CleanMethod.Any ? 1f : Bite(method, kind != null ? (DirtKind)kind[i] : DirtKind.Dust);
+                    var what = kind != null ? (DirtKind)kind[i] : DirtKind.Dust;
+                    float bite = Bite(method, what);
+                    if (HasAuthoredPatches && method != CleanMethod.Any && method != RightMethod(what)) bite = 0;
                     float next = Mathf.Max(0, remaining[i] - strength * falloff * bite);
                     if (next >= remaining[i]) continue;
                     remainingMass -= (remaining[i] - next) * coverage[i] / 255.0;
                     if (kind != null && kind[i] != 0) stainRemaining -= (remaining[i] - next) * coverage[i] / 255.0;
+                    if (HasAuthoredPatches)
+                    {
+                        int k = (int)what;
+                        authoredRemaining[k] -= (remaining[i] - next) * coverage[i] / 255.0;
+                        if (remaining[i] >= VisiblePatchDensity && next < VisiblePatchDensity) authoredRemainingVisible[k]--;
+                    }
                     remaining[i] = next; WritePixel(i); changed = true;
                 }
             return changed;
@@ -307,6 +373,7 @@ namespace BorderRepair.Cleaning
             remainingMass = initialMass;
             Array.Copy(initial, remaining, initial.Length);
             RecountStains();
+            RecountAuthoredPatches();
             for (int i = 0; i < Pixels.Length; i++) WritePixel(i);
         }
 
@@ -314,6 +381,11 @@ namespace BorderRepair.Cleaning
         {
             remainingMass = 0; stainRemaining = 0;
             Array.Clear(remaining, 0, remaining.Length);
+            if (HasAuthoredPatches)
+            {
+                Array.Clear(authoredRemaining, 0, authoredRemaining.Length);
+                Array.Clear(authoredRemainingVisible, 0, authoredRemainingVisible.Length);
+            }
             for (int i = 0; i < Pixels.Length; i++) WritePixel(i);
         }
 
@@ -332,6 +404,7 @@ namespace BorderRepair.Cleaning
                 WritePixel(i);
             }
             RecountStains();
+            RecountAuthoredPatches();
             return true;
         }
 

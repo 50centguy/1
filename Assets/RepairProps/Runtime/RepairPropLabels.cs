@@ -288,7 +288,11 @@ namespace BorderRepair.RepairProps
             var surfaces = item.GetComponentsInChildren<CleanableSurface>(true)
                 .Where(s => s.Ready && s.Dirt != null && s.CleaningMesh != null && s.CleaningMesh.isReadable && s.Shown == s.Target && s.Target.enabled && s.Target.gameObject.activeInHierarchy).ToArray();
             if (surfaces.Length == 0) return;
+            bool cleaningLesson = surfaces.Any(surface => surface.Dirt.HasAuthoredPatches);
+            if (cleaningLesson)
+                surfaces = surfaces.Where(surface => !surface.Dirt.HasAuthoredPatches).ToArray();
             built = true;
+            if (surfaces.Length == 0) return;
             var rng = new System.Random(Seed(item.name));
             var bounds = surfaces[0].Target.bounds;
             foreach (var s in surfaces) bounds.Encapsulate(s.Target.bounds);
@@ -323,7 +327,7 @@ namespace BorderRepair.RepairProps
                     var mesh = Data(surface.CleaningMesh);
                     if (mesh.uv == null || mesh.uv.Length != mesh.verts.Length || mesh.tris.Length < 3) continue;
                     float w = width * (tries < 90 ? 1 : tries < 180 ? .75f : .55f);
-                    if (!Place(rng, item.transform, surface, mesh, new Vector2(w, w * aspect), out var label)) continue;
+                    if (!Place(rng, item.transform, surface, mesh, new Vector2(w, w * aspect), cleaningLesson, out var label)) continue;
                     label.Kind = kind;
                     label.Name = kind == PropLabelKind.Keepsake ? KeepsakeNames[design] : JunkNames[design];
                     Spawn(label, kind == PropLabelKind.Keepsake ? Keepsake(design) : Junk(design));
@@ -333,7 +337,7 @@ namespace BorderRepair.RepairProps
             }
         }
 
-        bool Place(System.Random rng, Transform item, CleanableSurface surface, MeshData mesh, Vector2 size, out Label label)
+        bool Place(System.Random rng, Transform item, CleanableSurface surface, MeshData mesh, Vector2 size, bool cleaningLesson, out Label label)
         {
             label = null;
             int t = rng.Next(mesh.tris.Length / 3) * 3;
@@ -345,7 +349,8 @@ namespace BorderRepair.RepairProps
             normal.Normalize();
             if (normal.y < -.3f) return false;                       // the face the item lies on
             var uv = (mesh.uv[ia] + mesh.uv[ib] + mesh.uv[ic]) / 3f;
-            if (surface.RemainingAt(uv) < .03f) return false;        // not the outer shell (a screen, a seam, the inside)
+            bool exterior = cleaningLesson ? surface.HasBakedDirtAt(uv) : surface.RemainingAt(uv) >= .03f;
+            if (!exterior) return false; // screen, seam or inside
             var point = (a + b + c) / 3f;
             // Open air in front of the spot, and the shell flat under the whole label.
             if (Physics.Raycast(point + normal * .06f, -normal, .06f - .004f, ~0, QueryTriggerInteraction.Ignore)) return false;

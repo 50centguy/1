@@ -193,7 +193,7 @@ namespace BorderRepair.RepairProps
             return "下一步 " + step.label + "：" + Coach(step);
         }
 
-        static string Coach(SurgeryProcedureRuntime.Command c)
+        string Coach(SurgeryProcedureRuntime.Command c)
         {
             if (c == null) return "";
             switch (c.id)
@@ -203,7 +203,7 @@ namespace BorderRepair.RepairProps
                 case "battery.isolate": return "探针对准电池服务插头，按住左键拔下";
                 case "neural.release": return "探针对准神经接头，按住左键拔下";
                 case "neural.connect": return "探针对准神经接头，按住左键插上";
-                case "test.link": return "探针按在神经接头上，按住左键联调（一次一轮）";
+                case "test.link": return Op.B1Calibration ? Op.LinkGuide : "探针按在神经接头上，按住左键联调（一次一轮）";
                 case "tape.cut": return "切割臂贴着胶布，按住左键来回划";
                 case "socket.clean": return "吸头放在接口触点上，按住左键来回移动";
                 case "forearm.remove": return "夹爪按住旧前臂夹起，拖到托盘的空位上松开";
@@ -266,6 +266,7 @@ namespace BorderRepair.RepairProps
             string name = SurgeryProcedureRuntime.ToolName(owner.Tool);
             if (!owner.ArmReady) TipText = name + "　就位中…";
             else if (carrying) TipText = name + "　夹着" + SurgeryCyberArm.Label(owner.Selected) + (owner.Aligned ? "\n松开左键 ▶ 放下" : owner.DropPoint.HasValue ? "\n偏 " + Mathf.RoundToInt(owner.Offset * 1000) + " 毫米" : "");
+            else if (Op.GripStable) TipText = name + "　握持稳定　▶ 松开记录";
             else if (owner.Working) TipText = name + "　" + (Op.RunningCommand != null ? Op.RunningCommand.label : "") + "\n" + Mathf.RoundToInt(Op.Progress * 100) + "%"
                 + (owner.Tool == "Scanner" ? "　扫过 " + owner.ScannedSections + "/" + SurgeryCloseupRuntime.ScanBins + " 段" : "");
             else if (owner.AimCommand == null) TipText = name + "　这里没有能做的";

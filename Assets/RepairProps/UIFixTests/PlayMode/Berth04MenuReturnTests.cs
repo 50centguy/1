@@ -96,6 +96,22 @@ namespace BorderRepair.RepairProps.UI.Tests
         }
 
         [UnityTest, Timeout(600000)]
+        public IEnumerator StartupMenuOpensJoinedB1Clinic()
+        {
+            foreach (string path in new[] { Berth04Playable.EntryScene, Berth04Playable.PlayableClinicScene, Berth04Playable.DistrictScene })
+                Assert.That(Application.CanStreamedLevelBeLoaded(path), Is.True, path);
+            yield return SceneManager.LoadSceneAsync(TwoNightScenes.Menu, LoadSceneMode.Single);
+            var menu = Object.FindFirstObjectByType<TwoNightMenu>();
+            Assert.That(menu, Is.Not.Null);
+            var entry = menu.NewButton.transform.parent.Find("EnterBerthClinic");
+            Assert.That(entry, Is.Not.Null);
+            yield return Capture("00-startup-menu");
+            yield return Click(entry.GetComponent<Button>());
+            yield return WaitForClinic();
+            Assert.That(clinic.State.phase, Is.EqualTo(TwoNightPhase.Night1Counter));
+        }
+
+        [UnityTest, Timeout(600000)]
         public IEnumerator ReturnToLiveBench_KeepsDiagnosisAndStock_ThenWalksOutside()
         {
             var state = clinic.State;

@@ -234,6 +234,14 @@ namespace BorderRepair.RepairProps
         public void Script(Vector2 screen, bool held) { scripted = true; scriptedPointer = screen; scriptedHeld = held; }
         public void Unscript() { scripted = false; scriptedHeld = false; }
 
+        internal static bool B1Open => Current != null && Current.Active &&
+            Current.gameObject.scene.path == RepairBenchV2Runtime.PlayableClinicPath;
+
+        // Read the surface obliquely from outside the bed. The IK tip remains the emitter,
+        // and its actual landing error also moves the optical spot and the section being read.
+        Vector3 ScannerOffset => Tool == "Scanner" && B1Open ? -Table.Right * .18f : Vector3.zero;
+        internal Vector3 ScanSurfacePoint => new Vector3(Tip.x, surfaceY, Tip.z);
+
         Vector2 Pointer => scripted ? scriptedPointer : RepairInput.PointerPosition;
 
         void Update()
@@ -396,7 +404,7 @@ namespace BorderRepair.RepairProps
             Tool = tool;
             Working = false; AimCommand = null; Aligned = false; ArmReady = false;
             if (!aimSet) { aim = Op.TargetPoint(SurgeryProcedureRuntime.Whole) + Vector3.up * Hover; aimSet = true; }
-            if (Gantry != null) Gantry.Drive(tool, aim);
+            if (Gantry != null) Gantry.Drive(tool, aim + ScannerOffset);
             Changed?.Invoke();
         }
 
@@ -426,10 +434,11 @@ namespace BorderRepair.RepairProps
                 var wanted = surface + Vector3.up * hover;
                 aim = aimSet ? Vector3.Lerp(aim, wanted, 1f - Mathf.Exp(-AimSmoothing * dt)) : wanted;
                 aimSet = true;
-                gantry.AimAt(aim);
+                gantry.AimAt(aim + ScannerOffset);
             }
             ArmReady = gantry.Ready(Tool);
-            Tip = gantry.TipPoint(Tool);
+            Tip = gantry.TipPoint(Tool) - ScannerOffset;
+            if (Tool == "Scanner" && B1Open) Tip = ScanSurfacePoint;
             if (carrying != null)
             {
                 Carry();
@@ -438,7 +447,22 @@ namespace BorderRepair.RepairProps
                 return;
             }
             Target();
-            if (down && !latch && ArmReady) Hold(dt, pressed);
+            if (Op.SamplingLink && (released || !pointerFree || !Aligned || !ArmReady))
+            {
+                Op.EndLinkContact(released && pointerFree && Aligned && ArmReady);
+                Working = false;
+                latch = down;
+                lastTip = Tip;
+                return;
+            }
+            if (down && !latch && Tool == "Probe" && Op.ReturningToZero)
+            {
+                Op.Say("零位尚未稳定。松开探针，等五指张开后再测。", FeedbackKind.Warning);
+                latch = true;
+                Working = false;
+                return;
+            }
+            if (down && !latch && ArmReady && (pointerFree || !B1Open)) Hold(dt, pressed);
             else
             {
                 Working = false;
@@ -609,7 +633,9 @@ namespace BorderRepair.RepairProps
             var arm = Patient.CyberArm != null ? Patient.CyberArm : bone;
             var axis = ScanAxis(bone);
             scanMin = float.MaxValue; scanMax = float.MinValue;
-            foreach (var r in arm.GetComponentsInChildren<Renderer>())
+            // Use the original rigid service parts, including the pick hull under the cosmetic skin.
+            // Skinned-renderer bounds can enclose the whole animated rig.
+            foreach (var r in arm.GetComponentsInChildren<MeshRenderer>())
             {
                 var b = r.bounds;
                 for (int i = 0; i < 8; i++)

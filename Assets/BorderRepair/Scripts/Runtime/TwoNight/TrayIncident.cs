@@ -48,6 +48,22 @@ namespace BorderRepair.TwoNight
         public event Action<string> Caption;
         Vector3 leanPivot, leanBase;
 
+        public Transform HoldAnchor => holdAnchor;
+
+        /// <summary>Map the authored world-space choreography into the dock's room before play.</summary>
+        public void TransformWorldPath(Quaternion rotation, Vector3 offset)
+        {
+            Vector3 Map(Vector3 point) => rotation * point + offset;
+            hover = Map(hover);
+            hoverRot = rotation * hoverRot;
+            transitOverDock = Map(transitOverDock);
+            transitOverShelf = Map(transitOverShelf);
+            place = Map(place);
+            release = Map(release);
+            withdraw = Map(withdraw);
+            withdrawUp = Map(withdrawUp);
+        }
+
         public void Configure(Transform root, Transform bodyBone, TrayCarryOverlay o, DockPickable t, Transform anchor, GameObject status,
                               Vector3 h, Quaternion hr, Vector3 overDock, Vector3 overShelf, Vector3 placeAt, Vector3 releaseAt, Vector3 withdrawTo, Vector3 withdrawUpTo, float leanDeg)
         {

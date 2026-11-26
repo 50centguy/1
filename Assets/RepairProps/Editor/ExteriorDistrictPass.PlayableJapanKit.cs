@@ -494,6 +494,7 @@ namespace BorderRepair.RepairProps.EditorTools
                 int k = 0;
                 foreach (var t in g.Cast<Transform>().Where(t => t.name == "Carton").ToList())
                 {
+                    if (!t.gameObject.activeSelf) continue;
                     var b = Shown(t);
                     Hide(t.gameObject);
                     var go = Kit(b1, "Box" + (1 + (k++ % 3)), Vector3.forward, Vector3.one);

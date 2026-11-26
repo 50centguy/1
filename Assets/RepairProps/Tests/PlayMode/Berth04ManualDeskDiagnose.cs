@@ -27,8 +27,9 @@ namespace BorderRepair.RepairProps.Tests
             var b = board.bounds;
             sb.AppendFormat("board centre {0}, size {1}, active {2}\n", b.center.ToString("F3"), b.size.ToString("F3"), desk.gameObject.activeInHierarchy);
             var points = new List<(string, Vector3)> { ("centre", b.center) };
-            foreach (var (n, x, z) in new[] { ("near-left", -1, -1), ("near-right", 1, -1), ("far-left", -1, 1), ("far-right", 1, 1) })
-                points.Add((n, desk.position + desk.right * (x * b.extents.x * .9f) + desk.forward * (z * b.extents.z * .9f)));
+            // Corners of the board's world bounds (the board lies flat, so these are its own corners), just inside.
+            foreach (var (n, x, z) in new[] { ("-x -z", -1, -1), ("+x -z", 1, -1), ("-x +z", -1, 1), ("+x +z", 1, 1) })
+                points.Add((n, new Vector3(b.center.x + x * b.extents.x * .9f, b.center.y, b.center.z + z * b.extents.z * .9f)));
             foreach (var (n, p) in points)
             {
                 var from = new Vector3(p.x, b.min.y + .05f, p.z);

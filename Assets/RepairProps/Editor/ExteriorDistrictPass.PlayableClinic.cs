@@ -43,6 +43,7 @@ namespace BorderRepair.RepairProps.EditorTools
                 list.Add(new ClinicLayout.Pose { path = path, position = t.position, rotation = t.rotation, active = t.gameObject.activeSelf });
             }
             b1Zones = list.ToArray();
+            UseDistrictStock(b1Zones);
             b1Counter = PoseOf(Under(zones, "TradeCounterV2"));
             b1DockCorner = PoseOf(Under(zones, "DockCornerV2"));
             b1Bench = PoseOf(assets.Cast<Transform>().First(t => t.name == "RepairBenchV2"));
@@ -118,6 +119,7 @@ namespace BorderRepair.RepairProps.EditorTools
                 added++; names.Add(t.name);
             }
             Item(pass, 0);
+            FitEntranceStock(holder);
             log.Append("B1 furniture given a box collider: ").Append(added).Append(" (").Append(string.Join(", ", names)).Append(")\n");
         }
 

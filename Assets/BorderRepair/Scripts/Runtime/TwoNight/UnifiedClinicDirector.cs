@@ -62,12 +62,14 @@ namespace BorderRepair.TwoNight
         public Vector3 BenchStandPoint => benchStandPoint;
         public bool ConsoleOpen { get; private set; }
         public string LastMessage { get; private set; }
-        public bool RoomWalking => !ConsoleOpen && flow.Rig.Walking;
+        public bool RoomWalking => !ConsoleOpen && !remoteCloseup && flow.Rig.Walking;
         public Camera RoomCamera => roomCamera;
+        public Transform WalkingEye => flow.Rig.Walker != null ? flow.Rig.Walker.Eye : null;
         public float WalkingReach => flow.Rig.Walker != null ? flow.Rig.Walker.Reach : 0f;
         // Walking with the crosshair up and no counter window or text field taking the pointer.
         public bool CanAimAtWorkSurface => RoomWalking && flow.Rig.Walker != null && flow.Rig.Walker.Aiming &&
             !counter.LedgerVisible && !counter.RetryVisible && !counter.DialogueVisible && !FirstOrderInput.TextInputFocused;
+        bool itemAway, remoteCloseup;
         /// <summary>手上拿着从收件台接收的物件（还没放到维修台）。</summary>
         public bool Carrying => carried != null;
         public GameObject CarriedItem => carried;
@@ -152,7 +154,7 @@ namespace BorderRepair.TwoNight
             benchZone = FindObjectsByType<ClinicTradeZone>(FindObjectsSortMode.None).FirstOrDefault(z => z.Action == ClinicTradeAction.Console);
             if (benchZone != null) benchZone.SetLabel("WORKBENCH");
             if (flow.Rig.Walker != null)
-                flow.Rig.Walker.CursorRequests.Add(() => ConsoleOpen || counter.LedgerVisible ||
+                flow.Rig.Walker.CursorRequests.Add(() => ConsoleOpen || remoteCloseup || counter.LedgerVisible ||
                     counter.RetryVisible || counter.DialogueVisible);
             // The original station and dock initialize through their own Start methods.
             yield return null;
@@ -193,7 +195,7 @@ namespace BorderRepair.TwoNight
 
         public bool Interact(ClinicTradeAction action)
         {
-            if (!Initialized) return false;
+            if (!Initialized || itemAway) return false;
             if (State.phase != TwoNightPhase.Night1Counter) return Refuse("没有待接收的下一单。七号是内部工单。");
             switch (action)
             {
@@ -259,6 +261,7 @@ namespace BorderRepair.TwoNight
         public string WhyNot(ClinicTradeAction action)
         {
             if (!Initialized || State == null) return "还在准备。";
+            if (itemAway) return "请先将手上的工件送回维修台。";
             if (State.phase != TwoNightPhase.Night1Counter) return "没有待接收的下一单。七号是内部工单。";
             switch (action)
             {
@@ -277,10 +280,45 @@ namespace BorderRepair.TwoNight
         static string ActionLabel(ClinicTradeAction action) =>
             action == ClinicTradeAction.Receive ? "接收物品" : action == ClinicTradeAction.Deliver ? "交付物品" : "到维修台维修";
 
-        public void OpenConsole()
+        public bool BeginWorkSurfaceTransfer(GameObject item)
         {
-            if (!Initialized || State.phase != TwoNightPhase.Night1Counter || TradeState != ClinicTradeState.InRepair || carried != null) return;
-            RestoreItem();
+            if (itemAway || !ConsoleOpen || item == null || station.Inspector.CurrentItem != item ||
+                !stageOnBench || WalkingEye == null || !flow.Rig.FirstPersonEnabled) return false;
+            ShowRoom();
+            itemAway = true;
+            RefreshStatus();
+            return true;
+        }
+
+        public void SetWorkSurfaceCloseup(bool active)
+        {
+            if (!itemAway) return;
+            remoteCloseup = active;
+            roomCamera.enabled = !active;
+            flow.Rig.enabled = !active;
+        }
+
+        public void ShowWorkSurfaceHint(string hint)
+        {
+            if (itemAway && aimHintBox != null) ShowAimHint(hint, true);
+        }
+
+        public void EndWorkSurfaceTransfer(bool resumeRepair)
+        {
+            if (!itemAway) return;
+            SetWorkSurfaceCloseup(false);
+            itemAway = false;
+            if (aimHintBox != null) ShowAimHint(null, false);
+            if (resumeRepair) EnterConsole(false);
+            else if (Initialized && State != null) RefreshStatus();
+        }
+
+        public void OpenConsole() => EnterConsole(true);
+
+        void EnterConsole(bool resetItem)
+        {
+            if (itemAway || !Initialized || State == null || State.phase != TwoNightPhase.Night1Counter || TradeState != ClinicTradeState.InRepair || carried != null) return;
+            if (resetItem) RestoreItem();
             ConsoleOpen = true;
             for (int i = 0; i < inspectionLights.Length; i++) { inspectionLights[i].intensity = inspectionLightIntensity[i]; inspectionLights[i].enabled = true; }
             if (benchZone != null) benchZone.ShowLabel(false);     // 维修时镜头就在台前，朝向镜头的标签会挡住画面
@@ -295,6 +333,7 @@ namespace BorderRepair.TwoNight
 
         public void ShowRoom()
         {
+            if (itemAway) return;
             ConsoleOpen = false;
             foreach (var l in inspectionLights) l.enabled = false;
             if (benchZone != null) benchZone.ShowLabel(true);
@@ -550,6 +589,7 @@ namespace BorderRepair.TwoNight
         {
             if (crosshair != null)
                 crosshair.SetActive(RoomWalking && flow.Rig.Walker.Aiming);
+            if (itemAway) return;
             UpdateAimHint();
             if (!Initialized || State == null || ConsoleOpen || State.phase != TwoNightPhase.Night1Counter ||
                 counter.LedgerVisible || counter.RetryVisible || counter.DialogueVisible || !RepairInput.LeftPressed) return;
@@ -591,8 +631,8 @@ namespace BorderRepair.TwoNight
                 TradeState == ClinicTradeState.ReadyForReturn ? "当前物品待无偿退回（不记维修收入）" :
                 TradeState == ClinicTradeState.ReadyForDelivery ? "当前物品待交付（尚未入账）" : "没有待接收的下一单";
             status.text = $"第 {State.night} 晚　现金 {TwoNightUi.Money(State.Cash)}\n{task}\n{LastMessage}";
-            status.transform.parent.gameObject.SetActive(!ConsoleOpen);
-            consoleButton.gameObject.SetActive(!ConsoleOpen && TradeState == ClinicTradeState.InRepair && carried == null);
+            status.transform.parent.gameObject.SetActive(!ConsoleOpen && !itemAway);
+            consoleButton.gameObject.SetActive(!ConsoleOpen && !itemAway && TradeState == ClinicTradeState.InRepair && carried == null);
             roomButton.gameObject.SetActive(ConsoleOpen);
         }
 
