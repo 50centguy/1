@@ -61,6 +61,7 @@ namespace BorderRepair.RepairProps.EditorTools
                 BackRoom(holder);
                 StreetSide(holder);
                 StreetWall(holder);
+                Crossing(holder);
                 var motion = holder.GetComponentInChildren<DistrictMotion>(true);
                 if (motion != null) { motion.origin = PlayableOffset; motion.Evaluate(0); }
                 atmosphere.offset = PlayableOffset;
@@ -87,11 +88,35 @@ namespace BorderRepair.RepairProps.EditorTools
                 CraneDetail(holder);
                 GlowFix(holder);
                 SmallerRedLamps(holder);
+                SnowGround(holder);
+                FinishStreetFacades(holder);
+                DressStreetMaterials(holder);
+                BuildNeighbourFrontages(holder);
+                WinterStreetTrees(holder);
+                FinishHarborStreet(holder);
+                RepairB1StairHardware(holder);
+                FacadeTrial(holder);
+                KitTrial(holder);
+                DressTakeawayCounter(holder);
 
                 EditorSceneManager.MarkSceneDirty(scene);
                 EditorSceneManager.SaveScene(scene, PlayableDistrict);
             }
             finally { texDir = TexDir; matDir = MatDir; meshDir = MeshDir; }
+
+            // The individual passes reopen the saved district and create undo records for later standalone refreshes.
+            // This scene was just regenerated, so none of the previous scene's records apply to it.
+            var buildLog = log;
+            dressingFreshDistrict = true;
+            try
+            {
+                bool HasKit(string folder) => AssetDatabase.IsValidFolder(KitRoot + "/" + folder);
+                if (HasKit("CityBuilderJapan")) ApplyJapanKit();
+                if (HasKit("DarkCity2")) ApplyDarkCitySkyline();
+                if (HasKit("DarkCity2") && HasKit("CyberpunkCityKit")) ApplyLaneDetail();
+                if (HasKit("CyberpunkLab") && HasKit("SubwayStation")) ApplyB1Kit();
+            }
+            finally { dressingFreshDistrict = false; log = buildLog; }
 
             BuildPlayableClinic();
             var entry = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

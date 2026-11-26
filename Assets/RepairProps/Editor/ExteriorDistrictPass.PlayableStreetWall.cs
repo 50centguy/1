@@ -44,7 +44,7 @@ namespace BorderRepair.RepairProps.EditorTools
 
             // The residents' window set (frame, glazing, sashes, transoms, sill and its snow) on the back face of the court,
             // lower floor, west end: copied onto the east block's face.
-            var kit = renderers.Where(r => r.gameObject.activeInHierarchy && Within(r.bounds.center, new Vector3(-17.6f, 3.3f, .2f), new Vector3(-15.9f, 5.0f, .85f))).ToArray();
+            var kit = renderers.Where(r => r.gameObject.activeInHierarchy && WindowPart(r.name) && Within(r.bounds.center, new Vector3(-17.6f, 3.3f, .2f), new Vector3(-15.9f, 5.0f, .85f))).ToArray();
             float kitFace = .7f;
 
             // 1. The east end (before the court's face moves: its window set is copied from there).
@@ -95,7 +95,7 @@ namespace BorderRepair.RepairProps.EditorTools
             foreach (var l in holder.GetComponentsInChildren<Light>(true).Where(l => l.gameObject.activeInHierarchy && CourtVolume.Contains(l.transform.position)))
                 court.Add(l.transform);
             // Move the topmost object of each, once (a door group moves with its parts).
-            foreach (var t in court.Select(t => TopWithin(t, holder)).Distinct())
+            foreach (var t in court.Select(t => TopWithin(t, holder)).Distinct().ToArray())
             {
                 t.position += new Vector3(0, 0, dz);
                 moved++;

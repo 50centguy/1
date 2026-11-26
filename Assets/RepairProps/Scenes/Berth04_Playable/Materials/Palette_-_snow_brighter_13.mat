@@ -59,8 +59,10 @@ Material:
     - _GlossVar: 0.35
     - _GroundScale: 2.5
     - _Kind: 5
+    - _LayerStep: 1
     - _NormalScale: 0.8
     - _Peel: 0
+    - _PortPaving: 0
     - _Puddle: 0
     - _Scale: 1.2
     - _Smoothness: 0.7
@@ -74,6 +76,10 @@ Material:
     m_Colors:
     - _BaseColor: {r: 0.74, g: 0.75, b: 0.72, a: 1}
     - _GroundColor: {r: 0.12, g: 0.13, b: 0.14, a: 1}
+    - _LayerCover: {r: 0.7, g: 0.7, b: 0.7, a: 0.09}
+    - _LayerGround1: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
+    - _LayerGround2: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
+    - _LayerGround4: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
     - _SnowColor: {r: 0.73200005, g: 0.8052, b: 0.85400003, a: 1}
     - _WetZone: {r: 0, g: 0, b: 1, a: 0}
   m_BuildTextureStacks: []

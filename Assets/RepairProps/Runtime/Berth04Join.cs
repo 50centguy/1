@@ -286,8 +286,18 @@ namespace BorderRepair.RepairProps
             }
         }
 
+        /// <summary>Renderers made in the district at run time (the snow layer): hidden from the room with the rest of it.</summary>
+        public void AddDistrictRenderers(IList<Renderer> more)
+        {
+            if (more == null || more.Count == 0) return;
+            var all = new Renderer[(districtRenderers?.Length ?? 0) + more.Count];
+            districtRenderers?.CopyTo(all, 0);
+            for (int i = 0; i < more.Count; i++) all[all.Length - more.Count + i] = more[i];
+            districtRenderers = all;
+        }
+
         // 0 in the room, 1 outside, a smooth crossfade through the doorway (the only way between them).
-        static float Blend(Vector3 eye)
+        public static float Blend(Vector3 eye)
         {
             if (Mathf.Abs(eye.x) < 1.6f && eye.z > -4.8f && eye.z < -2.6f && eye.y < 3.2f)
                 return Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-2.8f, -4.6f, eye.z));

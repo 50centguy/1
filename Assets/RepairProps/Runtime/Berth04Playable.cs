@@ -61,6 +61,8 @@ namespace BorderRepair.RepairProps
             SceneManager.MoveGameObjectToScene(host, clinic);
             Join = host.AddComponent<Berth04Join>();
             Join.Bind(clinic, district);
+            // The street's snow keeps footprints and what is shovelled (Berth04Snow).
+            host.AddComponent<Berth04Snow>().Bind(district, Join);
             Ready = true;
         }
 
