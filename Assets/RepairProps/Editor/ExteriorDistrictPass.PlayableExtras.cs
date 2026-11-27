@@ -109,9 +109,6 @@ namespace BorderRepair.RepairProps.EditorTools
                 var glass = bulb.GetComponentsInChildren<Renderer>().Where(r => r.name == "Bulb").ToArray();
                 Add(B1FiddleKind.CagedBulb, bulb, Grown(glass.Length > 0 ? glass[0].bounds : BoundsOf(bulb), .07f), null, bulb.GetComponentInChildren<Light>(), glass);
             }
-            var festive = Named("Old festive bulbs over the counter");
-            if (festive != null)
-                Add(B1FiddleKind.FestiveBulbs, festive, Grown(BoundsOf(festive), .05f), null, null, festive.GetComponentsInChildren<Renderer>().Where(r => r.name == "Bulb"));
             var heater = Named("Electric radiator");
             if (heater != null)
                 Add(B1FiddleKind.Heater, heater, Grown(BoundsOf(heater), .02f), null, null, heater.GetComponentsInChildren<Renderer>().Where(r => r.name == "Pilot lamp"));

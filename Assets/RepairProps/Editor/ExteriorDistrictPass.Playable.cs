@@ -57,6 +57,7 @@ namespace BorderRepair.RepairProps.EditorTools
                     .Select(c => new DistrictAtmosphere.View { name = c.name, position = c.transform.position, rotation = c.transform.rotation, fov = c.fieldOfView }).ToArray();
                 RemoveCameras(holder);
                 OpenB1(holder);
+                DropFestiveBulbs(holder);
                 WidenSurgeryBay(holder);
                 BackRoom(holder);
                 StreetSide(holder);

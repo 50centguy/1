@@ -74,6 +74,8 @@ namespace BorderRepair.RepairProps.EditorTools
             importer.animationType = ModelImporterAnimationType.Generic;
             importer.importAnimation = false;
             importer.optimizeGameObjects = false;
+            // ClinicNpc rebinds the head mesh to the head bone at runtime, which reads its weights.
+            importer.isReadable = true;
             importer.importNormals = ModelImporterNormals.Import;
             importer.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
             foreach (var (name, file, size) in new[] {

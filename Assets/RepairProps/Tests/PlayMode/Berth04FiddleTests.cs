@@ -65,7 +65,6 @@ namespace BorderRepair.RepairProps.Tests
                     for (float w = 0; w < 6 && f.Busy; w += Time.unscaledDeltaTime) yield return null;
                 }
                 if (f.kind == B1FiddleKind.Radio) { f.Use(); f.Use(); }
-                if (f.kind == B1FiddleKind.FestiveBulbs) { f.Use(); f.Use(); }
             }
             Berth04Measure.Append("fiddles.txt", log.ToString());
             Assert.That(failures.Length, Is.EqualTo(0), failures.ToString());

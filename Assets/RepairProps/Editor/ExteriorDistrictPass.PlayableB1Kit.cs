@@ -156,11 +156,12 @@ namespace BorderRepair.RepairProps.EditorTools
             var slab = ceiling.sharedMaterial;
             float under = ceiling.bounds.min.y, x0 = -1.99f, x1 = 5.04f;
             // long runs along the walls (conduits, battens, festoon wires) pass under a beam; anything else hanging is in the way
-            var hanging = shell.Where(x => x.enabled && x.gameObject.activeInHierarchy && x != ceiling && Mathf.Max(x.bounds.size.x, x.bounds.size.z) < 2.5f && x.bounds.max.y > under - .4f
-                                       && B1Room.Contains(x.bounds.center) && !x.name.StartsWith("Heating pipe") && x.name != "Pipe bracket"
-                                       && (!(x.bounds.size.x < .03f || x.bounds.size.z < .03f) || x.name == "Housing")
-                                       && !(x.name.Contains("wall") || x.name.Contains("Lining") || x.name.Contains("partition") || x.name.StartsWith("Tile")))
-                               .Select(x => x.bounds).Concat(placed.Select(KitBounds)).ToList();
+            var hanging = shell.Where(x => x != ceiling && HangsInTheWay(x, under)).Select(x => x.bounds).Concat(placed.Select(KitBounds)).ToList();
+            // the surgery gantry's ring hangs from the clinic scene's bed, so nothing in this scene stands for it: a beam over
+            // the bay stops at the bay's partition instead of running through the ring
+            var ring = SurgeryRingFootprint(holder, under);
+            if (!ring.HasValue) log.Append("beams: no gantry ring in the district's clinic assets\n");
+            var partition = Named("Surgery privacy partition");
             bool Clear(Bounds b) => !hanging.Any(h => h.Intersects(b));
             Bounds BeamAt(float z) => new Bounds(new Vector3((x0 + x1) * .5f, under - .11f, z), new Vector3(x1 - x0, .22f, .3f));
             float? Pick(float[] zs)
@@ -177,6 +178,13 @@ namespace BorderRepair.RepairProps.EditorTools
                 var z = Pick(zs);
                 if (z == null) { log.Append("beam near z ").Append(zs[0]).Append(": something hangs in every place tried\n"); continue; }
                 var b = BeamAt(z.Value);
+                if (ring.HasValue && b.Intersects(ring.Value))
+                {
+                    var cut = ShortOfRing(b, ring.Value, partition);
+                    if (cut == null) { log.Append("beam at z ").Append(z.Value).Append(": crosses the gantry ring, no partition to stop at\n"); continue; }
+                    b = cut.Value;
+                    log.Append("beam at z ").Append(z.Value).Append(" stops at the surgery bay partition, x ").Append(b.max.x.ToString("F2")).Append('\n');
+                }
                 var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 go.name = "Downstand beam, cast concrete";
                 Object.DestroyImmediate(go.GetComponent<Collider>());

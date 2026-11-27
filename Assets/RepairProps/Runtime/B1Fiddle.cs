@@ -7,7 +7,8 @@ using UnityEngine.UI;
 
 namespace BorderRepair.RepairProps
 {
-    public enum B1FiddleKind { CagedBulb, FestiveBulbs, Heater, WaterDispenser, Newspaper, Thermos, Radio }
+    // Numbered as saved in the district (1 was the string of festive bulbs, taken out).
+    public enum B1FiddleKind { CagedBulb = 0, Heater = 2, WaterDispenser = 3, Newspaper = 4, Thermos = 5, Radio = 6 }
 
     // Small things in the Berth 04 B1 the player can fiddle with while walking: aim the crosshair, left click. Nothing here
     // touches the trade (the director's zones): each fiddle has its own solid box on the default layer, so the director's
@@ -16,7 +17,7 @@ namespace BorderRepair.RepairProps
     public sealed class B1Fiddle : MonoBehaviour
     {
         public B1FiddleKind kind;
-        public Transform item;             // what moves (the thermos, the paper, the bulb group, the tap)
+        public Transform item;             // what moves (the thermos, the paper, the bulb, the tap)
         public Transform second;           // the thermos cup; the water bottle
         public Light lamp;
         public Renderer[] glows = new Renderer[0];
@@ -50,7 +51,7 @@ namespace BorderRepair.RepairProps
                 glowBase[i] = glows[i] != null && glows[i].sharedMaterial != null && glows[i].sharedMaterial.HasProperty(Emission) ? glows[i].sharedMaterial.GetColor(Emission) : Color.black;
             if (item != null) { itemPos = item.position; itemRot = item.rotation; }
             if (second != null) { secondPos = second.position; secondRot = second.rotation; }
-            // The radio starts off; the rest as the room was dressed (bulb, heater and string lit).
+            // The radio starts off; the rest as the room was dressed (bulb and heater lit).
             if (kind == B1FiddleKind.Radio) SetGlow(0);
             if (kind == B1FiddleKind.Heater) Loop(B1FiddleSound.Hum, .16f);
             B1FiddleRuntime.Ensure();
@@ -63,7 +64,6 @@ namespace BorderRepair.RepairProps
                 switch (kind)
                 {
                     case B1FiddleKind.CagedBulb: return State == 0 ? "左键：拉灯绳（关灯）" : "左键：拉灯绳（开灯）";
-                    case B1FiddleKind.FestiveBulbs: return State == 0 ? "左键：彩灯换成闪烁" : State == 1 ? "左键：关掉彩灯" : "左键：打开彩灯";
                     case B1FiddleKind.Heater: return State == 0 ? "左键：关掉电暖器" : "左键：打开电暖器";
                     case B1FiddleKind.WaterDispenser: return "左键：接一杯凉水";
                     case B1FiddleKind.Newspaper: return "左键：翻看报纸";
@@ -88,11 +88,6 @@ namespace BorderRepair.RepairProps
                     Play(B1FiddleSound.Click, .7f);
                     busy = StartCoroutine(Sway());
                     return null;
-                case B1FiddleKind.FestiveBulbs:
-                    State = (State + 1) % 3;
-                    SetGlow(State == 2 ? 0 : 1);
-                    Play(B1FiddleSound.Click, .4f);
-                    return State == 1 ? "彩灯一闪一闪的，像过节。" : null;
                 case B1FiddleKind.Heater:
                     State = 1 - State;
                     SetGlow(State == 0 ? 1 : 0);
@@ -120,17 +115,6 @@ namespace BorderRepair.RepairProps
                     return RadioLines[State - 1];
             }
             return null;
-        }
-
-        void Update()
-        {
-            if (kind != B1FiddleKind.FestiveBulbs || State != 1) return;
-            float t = Time.time;
-            for (int i = 0; i < glows.Length; i++)
-            {
-                float k = .15f + .85f * Mathf.Clamp01(Mathf.Sin(t * 2.3f + i * 1.7f) * 1.4f + .3f * Mathf.Sin(t * 7.1f + i));
-                SetGlow(i, k);
-            }
         }
 
         void SetGlow(float k) { for (int i = 0; i < glows.Length; i++) SetGlow(i, k); }

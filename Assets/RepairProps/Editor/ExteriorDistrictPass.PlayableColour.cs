@@ -282,7 +282,7 @@ namespace BorderRepair.RepairProps.EditorTools
         // the realtime-emissive flag now (the scenes have no realtime GI, so it changes nothing else); the district's
         // existing materials are not rebuilt here, so in the copy their renderers point at copies with the flag and the
         // keyword:
-        //   - in the B1 all of them; the festive string's green, blue and red bulbs come into the amber family.
+        //   - in the B1 all of them.
         //   - on the street the light-motivated ones at their designed strength (lamp heads, lit windows, the clinic's
         //     entrance; the brightest lit windows at .7, flat peach panels at full), the screens a little lower, the
         //     neighbours' signs and shop windows and the vending machine clearly below the clinic's door, the pharmacy's
@@ -298,9 +298,6 @@ namespace BorderRepair.RepairProps.EditorTools
         static readonly string[] GlowSkip = { "Jp_-_", "Berth_board_-_cold_enamel", "Lamp_head_-_cold_mercury", "Window_-_kitchen" };
         static readonly Dictionary<string, Color> GlowTint = new Dictionary<string, Color>
         {
-            { "Int_-_festive_bulb_1", new Color(1.30f, .66f, .32f) },
-            { "Int_-_festive_bulb_2", new Color(1.30f, 1.02f, .58f) },
-            { "Int_-_festive_bulb_4", new Color(1.05f, .95f, .80f) },
             { "Int_-_fluorescent_tube__cool_white", new Color(1.36f, 1.28f, 1.14f) },   // warm white like the light it gives
         };
 
@@ -403,7 +400,8 @@ namespace BorderRepair.RepairProps.EditorTools
                 var g = Group(root, "CRT - port notice channel, on the sill cabinet");
                 var top = worktop.bounds;
                 var rot = Quaternion.Euler(0, -18, 0);
-                var c = new Vector3(2.36f, top.max.y + .135f, top.center.z + .03f);
+                // (at x 2.36 it stood half over the mug that was there first)
+                var c = new Vector3(SillCrtX, top.max.y + .135f, top.center.z + .03f);
                 Vector3 P(float x, float y, float z) => c + rot * new Vector3(x, y, z);
                 var casing = Worn("B1 - CRT casing, aged beige", Hex("#6F6A60"), .4f);
                 var bezel = Lit("B1 - CRT bezel, dark plastic", Hex("#262523"), .35f);

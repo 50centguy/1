@@ -59,7 +59,7 @@ namespace BorderRepair.RepairProps.Tests
             log.Append("  cyber renderers ").Append(cyber.GetComponentsInChildren<Renderer>().Length).Append('\n');
 
             // Emitters glow (their _EMISSION keyword is on: section 25's glow fix): the B1's bulbs, tubes, pilot lamp,
-            // dial and screens, the street's lamp heads and lightboxes; and the festive bulbs are in the amber family.
+            // dial and screens, the street's lamp heads and lightboxes; and the B1's bulbs are in the amber family.
             string[] emitters = { "Bulb", "Tube", "Pilot lamp", "Dial", "Screen - ECG", "Screen - vitals", "Readout - 施錠", "Diffuser", "Sodium lamp lens", "Lightbox face" };
             var dark = new List<string>(); int lit = 0;
             foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.gameObject.activeInHierarchy && emitters.Contains(r.name)))
@@ -72,7 +72,7 @@ namespace BorderRepair.RepairProps.Tests
                 if (r.name == "Bulb" && room.Contains(r.bounds.center) && family != "amber/orange" && family != "neutral") dark.Add(r.name + " / " + m.name + " " + family);
             }
             Assert.That(dark, Is.Empty, "emitters: " + string.Join("; ", dark));
-            Assert.That(lit, Is.GreaterThan(20), "glowing emitters");
+            Assert.That(lit, Is.GreaterThan(12), "glowing emitters");
             log.Append("  glowing emitters ").Append(lit).Append('\n');
             Berth04Measure.Append("palette.txt", log.ToString());
         }

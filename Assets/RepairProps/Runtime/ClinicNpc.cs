@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using UnityEngine;
 
 namespace BorderRepair.RepairProps
@@ -45,12 +46,43 @@ namespace BorderRepair.RepairProps
         {
             headRenderer = head != null ? head.GetComponent<Renderer>() : null;
             block = new MaterialPropertyBlock();
+            BindHeadMeshToHead();
             if (npcName == "Rin") FacePerformance = RinFacePerformance.FindOn(this);
             headRest = head != null ? head.localRotation : Quaternion.identity;
             bodyScale = transform.localScale;
             seed = Random.value * 10f;
             nextBlink = Time.time + Random.Range(1f, 4f);
             standFacing = transform.forward;
+        }
+
+        // Rin's head mesh (face and hair in one) is a solid thing, but the auto-rig spread it over the head,
+        // the neck and the chest: turning her head left the jaw behind and pinned the hair tips at her nape to the collar
+        // while the hair above them turned, so a turn sheared the face and tore those strands into long dark wedges.
+        // A copy bound to the head bone alone turns as one piece; it is made once per source mesh and shared. The neck
+        // skin (its own mesh) keeps the auto-rig's blend. The older NPCs have no skinned meshes; nothing changes for them.
+        static readonly Dictionary<Mesh, Mesh> headOnly = new Dictionary<Mesh, Mesh>();
+
+        void BindHeadMeshToHead()
+        {
+            foreach (var skin in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var mesh = skin.sharedMesh;
+                int bone = System.Array.IndexOf(skin.bones, head);
+                if (mesh == null || bone < 0 || !skin.name.EndsWith("_Head")) continue;
+                if (!mesh.isReadable) { Debug.LogWarning("[ClinicNpc] " + mesh.name + " is not readable; its head stays on the auto-rig weights."); continue; }
+                if (!headOnly.TryGetValue(mesh, out var copy) || copy == null)
+                {
+                    copy = Instantiate(mesh);
+                    copy.name = mesh.name + " (head bone only)";
+                    var counts = new NativeArray<byte>(mesh.vertexCount, Allocator.Temp);
+                    var weights = new NativeArray<BoneWeight1>(mesh.vertexCount, Allocator.Temp);
+                    for (int i = 0; i < counts.Length; i++) { counts[i] = 1; weights[i] = new BoneWeight1 { boneIndex = bone, weight = 1 }; }
+                    copy.SetBoneWeights(counts, weights);
+                    counts.Dispose(); weights.Dispose();
+                    headOnly[mesh] = copy;
+                }
+                skin.sharedMesh = copy;
+            }
         }
 
         /// <summary>Local forward of the model (the FBX's Ref_Front marker), so callers can face it anywhere.</summary>

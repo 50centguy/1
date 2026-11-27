@@ -487,6 +487,11 @@ namespace BorderRepair.RepairProps.EditorTools
                 var kb = KitBounds(go);
                 go.transform.localScale = Vector3.one * (Mathf.Max(b.size.x, b.size.z) / Mathf.Max(kb.size.x, kb.size.z));
                 In(Set(go, b.center.x, b.min.y, b.center.z));
+                // Fitted to the chairs' length it ran into the water dispenser by the front wall: it fits between the
+                // dispenser and the drip bucket under the heating pipe's leak, and the chairs' solid box (B1Colliders) with it.
+                Transform B1Thing(string name) => holder.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == name && B1Room.Contains(BoundsOf(t).center));
+                var water = B1Thing("Water dispenser");
+                if (water != null && FitBench(go.transform, water, B1Thing("Drip bucket"), out _)) SolidAlong(SolidOf(holder, g.name), KitBounds(go));
                 SeatNewspaper(holder, go);
             }
             foreach (var g in Named(holder, "Shelving - stock and parts").ToList())

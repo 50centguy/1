@@ -863,17 +863,6 @@ namespace BorderRepair.RepairProps.EditorTools
             BBox("Parka sleeve", wallL, new Vector3(WallL + .13f, 1.2f, 2.0f), new Vector3(.1f, .52f, .12f), parka, Quaternion.Euler(4, 0, -2));
             Decal("Calendar - still on October", wallL, new Vector3(WallL, 1.58f, 2.95f), Vector3.right, .3f, .45f, Lit("Int - calendar", Color.white, .2f, 0, Tex("int_calendar")), .006f);
 
-            // A string of old festive bulbs along the top of the left wall over the counter: the one bit of winter warmth.
-            var bulbs = Group(g, "Old festive bulbs over the counter");
-            var path = Catenary(new Vector3(WallL + .04f, 2.42f, 1.0f), new Vector3(WallL + .04f, 2.4f, 3.15f), .14f, 18);
-            Tube("Bulb string wire", bulbs, path, .003f, Lit("Int - cable, black", Hex("#151615"), .3f), 4);
-            Color[] glow = { new Color(1f, .62f, .25f), new Color(.85f, .3f, .22f), new Color(.45f, .7f, .4f), new Color(1f, .82f, .5f), new Color(.5f, .62f, .75f) };
-            for (int k = 1; k < path.Count - 1; k += 2)
-            {
-                var c = glow[(k / 2) % glow.Length];
-                Sphere("Bulb", bulbs, path[k] + Vector3.down * .025f, .014f, Lit("Int - festive bulb " + (k / 2) % glow.Length, c * .8f, .6f, 0, null, c * 1.4f));
-            }
-
             // A thermos by the cash box; a rag drying on the dock kit's cable tray.
             var counterTop = AnyNamed("ZC_CounterTop").GetComponent<Renderer>().bounds.max.y;
             Cyl("Thermos", g, new Vector3(-2.88f, counterTop + .13f, 2.6f), .038f, .26f, Worn("Int - thermos, dull red", Hex("#6E3A33"), .45f, .2f));
