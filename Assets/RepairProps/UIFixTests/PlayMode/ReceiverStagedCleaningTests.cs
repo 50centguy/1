@@ -20,7 +20,7 @@ using Object = UnityEngine.Object;
 
 namespace BorderRepair.RepairProps.UI.Tests
 {
-    public sealed class ReceiverStagedCleaningTests
+    public sealed partial class ReceiverStagedCleaningTests
     {
         static readonly string Proof = Path.GetFullPath(Path.Combine(Environment.GetEnvironmentVariable("EXTERIOR_OUT") ?? "Temp", "RxCleaningProof"));
         UiTestGameView view;
