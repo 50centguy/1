@@ -9,13 +9,14 @@ namespace BorderRepair.RepairProps
 {
     // Flow transforms stay synchronous and authoritative. Only these mesh proxies animate/park in world space.
     [DefaultExecutionOrder(1000)]
-    public sealed class RepairPropBenchPresentation : MonoBehaviour
+    public sealed partial class RepairPropBenchPresentation : MonoBehaviour
     {
         sealed class Part
         {
             public PropNode node;
             public Transform source, proxy;
             public Vector3 homePosition, parkedPosition, startPosition, exitDirection;
+            public Vector3 homeScale, startScale;
             public Quaternion homeRotation, parkedRotation, startRotation;
             public Renderer[] originals, visuals;
             public BorderRepair.Cleaning.CleanableSurface[] surfaces;
@@ -73,7 +74,7 @@ namespace BorderRepair.RepairProps
                     mesh.gameObject.AddComponent<MeshCollider>().sharedMesh = filter.sharedMesh;
                 }
                 var part = new Part { node = node, source = source, proxy = proxy,
-                    homePosition = flow.InstalledLocalPosition(node.objectName), homeRotation = flow.InstalledLocalRotation(node.objectName),
+                    homeScale = proxy.localScale, homePosition = flow.InstalledLocalPosition(node.objectName), homeRotation = flow.InstalledLocalRotation(node.objectName),
                     originals = renderers, colliders = colliders,
                     surfaces = renderers.Select(r => r.GetComponent<BorderRepair.Cleaning.CleanableSurface>()).ToArray(),
                     rendererEnabled = renderers.Select(r => r.enabled).ToArray(),
@@ -146,82 +147,157 @@ namespace BorderRepair.RepairProps
                 part.colliderEnabled = part.colliders.Select(c => c.enabled).ToArray();
             }
 
-            // Pack large covers/modules first, then fasteners into the remaining tabletop area.
+            InitializeScrewTray();
+
+            // Keep the first receiver's tray and cover usable even with the right-hand workspace pinned.
+            float workAreaRight = .95f;
+            var panel = bathOwner != null ? bathOwner.ContextPanel?.PanelRectTransform : null;
+            if (panel != null && panel.parent is RectTransform canvas && canvas.rect.width > 0)
+                workAreaRight = Mathf.Min(workAreaRight, 1f - (panel.rect.width + 12f) / canvas.rect.width);
+
+            var camera = clinic.Station.Inspector.ViewCamera;
+            var mat = screwTray != null && RepairBenchV2Runtime.Current != null
+                ? RepairBenchV2Runtime.Current.ServiceMatBounds : default;
+            bool hasMat = mat.size.x > 0 && mat.size.z > 0;
+            Bounds? parkedCoverBounds = null;
+            var matCandidates = new List<Vector3>();
+            var cover = hasMat ? parts.Find(p => p.node.objectName == "RX_RearCover") : null;
+            if (hasMat)
+            {
+                // The V2 mat has no picking collider. Its pre-batch mesh bounds are the physical support.
+                for (float x = mat.min.x + .01f; x < mat.max.x; x += .0125f)
+                    for (float z = mat.min.z + .01f; z < mat.max.z; z += .0125f)
+                        matCandidates.Add(new Vector3(x, mat.max.y, z));
+                if (cover != null && !PlacePart(cover)) return;
+            }
+            if (screwTray != null)
+            {
+                var pose = Pack(screwTray, trayShell, Quaternion.identity, .0003f, workAreaRight, hasMat);
+                if (!pose.HasValue) return;
+                screwTray.SetPositionAndRotation(pose.Value.position, pose.Value.rotation);
+                SeatTrayScrews();
+            }
             foreach (var part in parts.OrderByDescending(p => VisualBounds(p.visuals).size.sqrMagnitude))
             {
-                HomePose(part, out var home, out var rotation);
-                part.proxy.gameObject.SetActive(true);
-                float lowest = float.PositiveInfinity;
-                foreach (var angle in new[] { Vector3.zero, new Vector3(90, 0, 0), new Vector3(-90, 0, 0),
-                    new Vector3(0, 0, 90), new Vector3(0, 0, -90), new Vector3(180, 0, 0) })
-                {
-                    part.proxy.rotation = rotation * Quaternion.Euler(angle);
-                    float height = VisualBounds(part.visuals).size.y;
-                    if (height < lowest) { lowest = height; part.parkedRotation = part.proxy.rotation; }
-                }
-                part.proxy.rotation = part.parkedRotation;
-                var bounds = VisualBounds(part.visuals);
-                var extents = bounds.extents + new Vector3(.008f, 0, .008f);
-                bool fit = false;
-                var flatRotation = part.parkedRotation;
-                foreach (float yaw in new[] { 0f, 90f })
-                {
-                part.proxy.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * flatRotation;
-                bounds = VisualBounds(part.visuals);
-                extents = bounds.extents + new Vector3(.008f, 0, .008f);
-                foreach (var candidate in candidates)
-                {
-                    var footprint = new Bounds(candidate, new Vector3(extents.x * 2, .01f, extents.z * 2));
-                    if (footprint.min.x < tableBounds.min.x + .01f || footprint.max.x > tableBounds.max.x - .01f
-                        || footprint.min.z < tableBounds.min.z + .01f || footprint.max.z > tableBounds.max.z - .01f) continue;
-                    if (occupied.Any(b => footprint.min.x < b.max.x && footprint.max.x > b.min.x
-                        && footprint.min.z < b.max.z && footprint.max.z > b.min.z)) continue;
-                    var restingCenter = candidate + Vector3.up * (bounds.extents.y + TableGap);
-                    if (Physics.OverlapBox(restingCenter, new Vector3(extents.x, Mathf.Max(bounds.extents.y, .0005f), extents.z),
-                        Quaternion.identity, ~0, QueryTriggerInteraction.Ignore).Any(c => !OwnGeometry(c.transform))) continue;
-                    var camera = clinic.Station.Inspector.ViewCamera;
-                    var viewRay = new Ray(camera.transform.position, candidate - camera.transform.position);
-                    if (body.IntersectRay(viewRay, out float occlusionDistance)
-                        && occlusionDistance < Vector3.Distance(candidate, camera.transform.position) - .01f) continue;
-                    var direction = restingCenter - camera.transform.position;
-                    if (Physics.RaycastAll(new Ray(camera.transform.position, direction), direction.magnitude - .003f,
-                        ~0, QueryTriggerInteraction.Ignore).Any(h => !OwnGeometry(h.transform))) continue;
-                    bool inFrame = true;
-                    for (int corner = 0; corner < 4; corner++)
-                    {
-                        var world = candidate + new Vector3((corner & 1) == 0 ? -extents.x : extents.x,
-                            TableGap, (corner & 2) == 0 ? -extents.z : extents.z);
-                        var screen = camera.WorldToViewportPoint(world);
-                        if (screen.z <= 0 || screen.x < .05f || screen.x > .95f || screen.y < .06f || screen.y > .94f)
-                        { inFrame = false; break; }
-                    }
-                    if (!inFrame) continue;
-                    part.parkedPosition = part.proxy.position + candidate - bounds.center
-                        + Vector3.up * (bounds.extents.y + TableGap);
-                    occupied.Add(footprint);
-                    fit = true; break;
-                }
-                if (fit) { part.parkedRotation = part.proxy.rotation; break; }
-                }
-                if (!fit)
-                {
-                    if (!expandedView)
-                    {
-                        expandedView = true;
-                        clinic.Station.Inspector.FrameBenchOverview();
-                        Layout();
-                        return;
-                    }
-                    AllSlotsFit = false;
-                    part.parkedPosition = part.proxy.position + new Vector3(tableBounds.center.x,
-                        clinic.BenchTopWorldY + bounds.extents.y + TableGap, tableBounds.min.z + extents.z + .01f) - bounds.center;
-                    Debug.LogWarning("[RepairProps] No clear tabletop slot for " + part.node.objectName, this);
-                }
-                part.proxy.SetPositionAndRotation(part.parkedPosition, part.parkedRotation);
-                part.proxy.gameObject.SetActive(part.removed);
+                if (part != cover && !trayScrews.Contains(part) && !PlacePart(part)) return;
             }
             laidOut = true;
             Synchronize();
+
+            bool PlacePart(Part part)
+            {
+                HomePose(part, out _, out var rotation);
+                var flatRotation = FlatRotation(part, rotation);
+                bool onMat = part == cover;
+                var pose = Pack(part.proxy, part.visuals, flatRotation, TableGap,
+                    onMat ? workAreaRight : .95f, onMat);
+                if (!pose.HasValue) return false;
+                part.parkedPosition = pose.Value.position;
+                part.parkedRotation = pose.Value.rotation;
+                part.proxy.SetPositionAndRotation(part.parkedPosition, part.parkedRotation);
+                if (onMat) parkedCoverBounds = VisualBounds(part.visuals);
+                part.proxy.gameObject.SetActive(part.removed);
+                return true;
+            }
+
+            Pose? Pack(Transform visual, Renderer[] meshes, Quaternion flatRotation, float gap, float rightEdge, bool onMat)
+            {
+                var support = onMat ? mat : tableBounds;
+                float edge = onMat ? .005f : .01f;
+                var slots = onMat ? matCandidates : candidates;
+                if (onMat)
+                {
+                    // Screen targets express a preference only. Evaluate the entire mat without moving the camera.
+                    var target = visual == screwTray ? new Vector2(.46f, .22f) : new Vector2(.61f, .34f);
+                    slots = slots.OrderBy(p => ((Vector2)camera.WorldToViewportPoint(p) - target).sqrMagnitude).ToList();
+                }
+                Bounds bounds = default;
+                Vector3 extents = default;
+                foreach (float yaw in new[] { 0f, 90f })
+                {
+                    visual.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * flatRotation;
+                    bounds = VisualBounds(meshes);
+                    extents = bounds.extents + new Vector3(.008f, 0, .008f);
+                    foreach (var candidate in slots)
+                    {
+                        var footprint = new Bounds(candidate, new Vector3(extents.x * 2, .01f, extents.z * 2));
+                        if (footprint.min.x < support.min.x + edge || footprint.max.x > support.max.x - edge
+                            || footprint.min.z < support.min.z + edge || footprint.max.z > support.max.z - edge) continue;
+                        if (occupied.Any(b => footprint.min.x < b.max.x && footprint.max.x > b.min.x
+                            && footprint.min.z < b.max.z && footprint.max.z > b.min.z)) continue;
+                        var restingCenter = candidate + Vector3.up * (bounds.extents.y + gap);
+                        if (Physics.OverlapBox(restingCenter, new Vector3(extents.x, Mathf.Max(bounds.extents.y, .0005f), extents.z),
+                            Quaternion.identity, ~0, QueryTriggerInteraction.Ignore).Any(c => !OwnGeometry(c.transform))) continue;
+                        var viewRay = new Ray(camera.transform.position, candidate - camera.transform.position);
+                        if (body.IntersectRay(viewRay, out float occlusionDistance)
+                            && occlusionDistance < Vector3.Distance(candidate, camera.transform.position) - .01f) continue;
+                        var direction = restingCenter - camera.transform.position;
+                        if (Physics.RaycastAll(new Ray(camera.transform.position, direction), direction.magnitude - .003f,
+                            ~0, QueryTriggerInteraction.Ignore).Any(h => !OwnGeometry(h.transform))) continue;
+                        bool inFrame = true;
+                        for (int corner = 0; corner < 4; corner++)
+                        {
+                            var world = candidate + new Vector3((corner & 1) == 0 ? -extents.x : extents.x,
+                                TableGap, (corner & 2) == 0 ? -extents.z : extents.z);
+                            if (onMat && !ClearMatSightline(world)) { inFrame = false; break; }
+                            var screen = camera.WorldToViewportPoint(world);
+                            if (screen.z <= 0 || screen.x < .05f || screen.x > rightEdge || screen.y < .06f || screen.y > .94f)
+                            { inFrame = false; break; }
+                        }
+                        if (!inFrame) continue;
+                        occupied.Add(footprint);
+                        return new Pose(visual.position + restingCenter - bounds.center, visual.rotation);
+                    }
+                }
+                if (!hasMat && !expandedView)
+                {
+                    expandedView = true;
+                    clinic.Station.Inspector.FrameBenchOverview();
+                    Layout();
+                    return null;
+                }
+                AllSlotsFit = false;
+                Debug.LogWarning("[RepairProps] No clear tabletop slot for " + visual.name, this);
+                var fallback = onMat
+                    ? new Vector3(Mathf.Clamp(slots[0].x, support.min.x + extents.x, support.max.x - extents.x),
+                        support.max.y + bounds.extents.y + gap,
+                        Mathf.Clamp(slots[0].z, support.min.z + extents.z, support.max.z - extents.z))
+                    : new Vector3(tableBounds.center.x, clinic.BenchTopWorldY + bounds.extents.y + gap,
+                        tableBounds.min.z + extents.z + .01f);
+                return new Pose(visual.position + fallback - bounds.center, visual.rotation);
+            }
+
+            bool ClearMatSightline(Vector3 point)
+            {
+                var direction = point - camera.transform.position;
+                var ray = new Ray(camera.transform.position, direction);
+                if (body.IntersectRay(ray, out float hit) && hit < direction.magnitude) return false;
+                if (parkedCoverBounds.HasValue && parkedCoverBounds.Value.IntersectRay(ray, out hit)
+                    && hit < direction.magnitude) return false;
+                return !Physics.RaycastAll(ray, direction.magnitude - .0005f, ~0, QueryTriggerInteraction.Ignore)
+                    .Any(h => !OwnGeometry(h.transform));
+            }
+        }
+
+        Quaternion FlatRotation(Part part, Quaternion home)
+        {
+            if (part.node.objectName == "RX_RearCover" && ReceiverRestorationBench)
+            {
+                // The rear shell's exterior is mesh-local -Z (the same face used by ReceiverShellCleaning).
+                var shell = part.visuals[0].transform;
+                var exterior = Quaternion.Inverse(part.proxy.rotation) * shell.TransformDirection(Vector3.back);
+                return Quaternion.FromToRotation(home * exterior, Vector3.up) * home;
+            }
+            float lowest = float.PositiveInfinity;
+            var result = home;
+            foreach (var angle in new[] { Vector3.zero, new Vector3(90, 0, 0), new Vector3(-90, 0, 0),
+                new Vector3(0, 0, 90), new Vector3(0, 0, -90), new Vector3(180, 0, 0) })
+            {
+                part.proxy.rotation = home * Quaternion.Euler(angle);
+                float height = VisualBounds(part.visuals).size.y;
+                if (height < lowest) { lowest = height; result = part.proxy.rotation; }
+            }
+            return result;
         }
 
         void Synchronize()
@@ -236,6 +312,12 @@ namespace BorderRepair.RepairProps
                     if (!part.removed) { HomePose(part, out var p, out var r); part.proxy.SetPositionAndRotation(p, r); }
                     else part.proxy.SetPositionAndRotation(part.parkedPosition, part.parkedRotation);
                 }
+                if (trayScrews.Contains(part))
+                {
+                    if (!part.moving) part.proxy.localScale = part.homeScale * (part.removed ? LooseScrewScale : 1f);
+                    part.startScale = part.proxy.localScale;
+                }
+                if (!removed && bathLoad.Contains(part)) ResetScrewBath();
                 part.startPosition = part.proxy.position;
                 part.startRotation = part.proxy.rotation;
                 for (int i = 0; i < part.visuals.Length; i++) part.visuals[i].sharedMaterials = part.originals[i].sharedMaterials;
@@ -255,6 +337,7 @@ namespace BorderRepair.RepairProps
         {
             if (!OnBench)
             {
+                ResetScrewBath();
                 if (parkingRoot != null) parkingRoot.SetActive(false);
                 if (laidOut) foreach (var part in parts) HideOriginal(part, false);
                 return;
@@ -268,6 +351,9 @@ namespace BorderRepair.RepairProps
                 if (part.moving)
                 {
                     float t = Mathf.Clamp01((Time.unscaledTime - part.started) / Duration);
+                    if (trayScrews.Contains(part))
+                        part.proxy.localScale = Vector3.Lerp(part.startScale, part.homeScale * (part.removed ? LooseScrewScale : 1f),
+                            Mathf.SmoothStep(0, 1, t));
                     HomePose(part, out var home, out var rotation);
                     var end = part.removed ? part.parkedPosition : home;
                     var endRotation = part.removed ? part.parkedRotation : rotation;
@@ -296,14 +382,20 @@ namespace BorderRepair.RepairProps
                 foreach (var collider in part.proxyColliders) collider.enabled = !part.moving;
                 HideOriginal(part, part.removed || part.moving);
             }
+            TickScrewBath();
         }
 
-        static void HideOriginal(Part part, bool hidden)
+        void HideOriginal(Part part, bool hidden)
         {
             for (int i = 0; i < part.originals.Length; i++)
             {
                 if (part.originals[i] != null) part.originals[i].enabled = !hidden && part.rendererEnabled[i];
-                if (part.surfaces[i] != null) part.surfaces[i].SetVisualStandIn(hidden ? part.visuals[i] : null);   // a parked cover stays as dirty as it was
+                var surface = part.surfaces[i];
+                if (surface != null)
+                {
+                    surface.SetVisualStandIn(hidden ? part.visuals[i] : null, !part.moving && part != flippingCover);
+                    if (hidden) surface.DrawParkedOverlay();
+                }
             }
             for (int i = 0; i < part.colliders.Length; i++)
                 if (part.colliders[i] != null) part.colliders[i].enabled = !hidden && part.colliderEnabled[i];
@@ -311,11 +403,19 @@ namespace BorderRepair.RepairProps
 
         void OnDestroy()
         {
+            ResetScrewBath();
+            ReleaseTrayMaterials();
             if (flow != null) flow.Changed -= Synchronize;
             foreach (var part in parts) HideOriginal(part, false);
             if (parkingRoot != null) Destroy(parkingRoot);
         }
 
-        void OnDisable() { if (parkingRoot != null) parkingRoot.SetActive(false); }
+        void OnDisable()
+        {
+            CancelCoverFlip();
+            ResetScrewBath();
+            if (parkingRoot != null) parkingRoot.SetActive(false);
+            if (laidOut) foreach (var part in parts) HideOriginal(part, false);
+        }
     }
 }

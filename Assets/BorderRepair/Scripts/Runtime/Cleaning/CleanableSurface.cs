@@ -41,6 +41,8 @@ namespace BorderRepair.Cleaning
         }
         Material overlayMaterial;
         Renderer standIn;
+        bool probeRequested;
+        bool resting = true;
         readonly Dictionary<Material, Material> replacements = new Dictionary<Material, Material>();
         readonly HashSet<int> selectedSlots = new HashSet<int>();
         DirtMaskData data;
@@ -146,7 +148,18 @@ namespace BorderRepair.Cleaning
         }
 
         /// <summary>While the bench shows a parked copy of this part, the dirt follows the copy. Null returns it to the part.</summary>
-        public void SetVisualStandIn(Renderer renderer) => standIn = renderer;
+        public void SetVisualStandIn(Renderer renderer, bool settled = true)
+        {
+            if (standIn == renderer && resting == settled) return;
+            standIn = renderer;
+            resting = settled;
+            if (probe == null) return;
+            // The cleaning atlas belongs to the original part, even when its visible mesh is on the table.
+            probe.transform.SetParent(Shown.transform, false);
+            probe.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            probe.transform.localScale = Vector3.one;
+            SetProbeEnabled(probeRequested);
+        }
 
         void OnEnable() { if (Application.isPlaying) Initialize(); }
         void OnDisable() { SetProbeEnabled(false); }
@@ -213,12 +226,17 @@ namespace BorderRepair.Cleaning
             probe.enabled = false;
         }
 
-        public void SetProbeEnabled(bool value) { if (probe != null) probe.enabled = value && isActiveAndEnabled && target != null && target.enabled; }
+        public void SetProbeEnabled(bool value)
+        {
+            probeRequested = value;
+            if (probe != null) probe.enabled = value && resting && enabled && Shown != null && Shown.enabled
+                && Shown.gameObject.activeInHierarchy;
+        }
 
         public bool Raycast(Ray ray, float distance, out RaycastHit hit)
         {
             hit = default;
-            return Ready && probe.enabled && target.enabled && target.gameObject.activeInHierarchy && probe.Raycast(ray, out hit, distance);
+            return Ready && probe.enabled && Shown != null && Shown.enabled && Shown.gameObject.activeInHierarchy && probe.Raycast(ray, out hit, distance);
         }
 
         public bool AcceptsHit(RaycastHit hit) => hit.collider == probe && hit.triangleIndex >= 0 &&
@@ -268,6 +286,13 @@ namespace BorderRepair.Cleaning
         {
             if (dirty) Upload();
             if (overlayMaterial != null) DrawOverlay();
+        }
+
+        // The repair flow keeps an inventory-only part inactive while the bench shows its proxy.
+        // In that case Unity does not dispatch LateUpdate to the surface which owns the mask.
+        public void DrawParkedOverlay()
+        {
+            if (enabled && !gameObject.activeInHierarchy && standIn != null) LateUpdate();
         }
 
         void DrawOverlay()

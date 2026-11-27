@@ -67,6 +67,7 @@ namespace BorderRepair.RepairProps
         public bool FixtureLinkLamp => fixtureLedLink != null && fixtureLedLink.enabled;
 
         public GameObject Bench => bench;
+        public Bounds ServiceMatBounds { get; private set; }
         public ReceiverServiceManual Manual { get; private set; }
         public int StaticRenderers { get; private set; }
         public IReadOnlyList<RepairBenchProp> Props => props;
@@ -121,8 +122,8 @@ namespace BorderRepair.RepairProps
             {
                 var optics = new GameObject("B1 optical instruments").transform;
                 optics.SetParent(bench.transform, false);
-                optics.gameObject.AddComponent<B1BenchOptics>().Fit(bench.transform,
-                    Find(bench.transform, "BV2_Mat").GetComponent<Renderer>().bounds, front, transform);
+                ServiceMatBounds = Find(bench.transform, "BV2_Mat").GetComponent<Renderer>().bounds;
+                optics.gameObject.AddComponent<B1BenchOptics>().Fit(bench.transform, ServiceMatBounds, front, transform);
             }
             SetupProps(front);
             SetupCrt(front);

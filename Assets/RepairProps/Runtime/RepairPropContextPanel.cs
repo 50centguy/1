@@ -126,6 +126,7 @@ namespace BorderRepair.RepairProps
         readonly Dictionary<RepairPropWorkspaceTab,Button> tabs=new Dictionary<RepairPropWorkspaceTab,Button>();
         readonly List<PropNode> targets=new List<PropNode>();
         Button inspectTool,repairMode,appearanceMode;
+        Button flipCover, screwBath;
         RepairPropWorkspaceTab tab,builtTab;
         string previousTarget,lastFeedback,lastViewFeedback;
         int builtRecords=-1;
@@ -355,6 +356,7 @@ namespace BorderRepair.RepairProps
                 TargetPicker.SetValueWithoutNotify(pick);
                 TargetPicker.RefreshShownValue();refreshing=false;
                 RefreshRows(flow);
+                RefreshReceiverBenchActions();
             }
             RefreshFeedback();
         }
@@ -511,6 +513,15 @@ namespace BorderRepair.RepairProps
         {
             var d=flow.Definition;string root=d.rootObjectName;
             bool rootSelected=owner.SelectedTarget==root;
+            var bench = owner.BenchPresentation;
+            if (bench != null && bench.ReceiverRestorationBench && flow.GetState("cover") == 1)
+            {
+                Section(content, "桌上养护");
+                flipCover = Button(content, "翻转背盖", () => bench.TryFlipReceiverCover(), 0, 36, 15);
+                flipCover.name = "翻面_背盖";
+                screwBath = Button(content, "螺丝托盘 · 脉冲电解除锈（可选）", () => bench.TryStartScrewBath(), 0, 36, 14);
+                screwBath.name = "电解_螺丝";
+            }
             // The selected part's operations come first; the whole-item section always follows, so power, tests and
             // delivery confirmation stay reachable whatever is selected.
             var selected=d.FindNode(owner.SelectedTarget);
@@ -520,7 +531,13 @@ namespace BorderRepair.RepairProps
                 var own=d.commands.Where(c=>c.target==selected.objectName).ToList();
                 foreach(var c in own) AddCommand(c,false,1);
                 if(own.Count==0) Paragraph(content,13,Dim).text=selected.immutable ? "原有保留部件只可检查，不拆换、不读取私人内容。":"此部件没有维修操作，可用“检查”查看。";
-                if(!string.IsNullOrEmpty(selected.motionNote)) Paragraph(content,12,Dim).text=selected.motionNote;
+                var note = selected.motionNote;
+                if (bench != null && bench.ReceiverRestorationBench)
+                {
+                    if (selected.objectName == "RX_RearCover") note = "后盖放在工作垫上。翻面查看两侧，拿起清洁工具后按住左键擦拭污渍。";
+                    else if (IsReceiverScrew(selected)) note = "卸下的螺丝按位置放进托盘，装回时会回到对应的螺孔。";
+                }
+                if(!string.IsNullOrEmpty(note)) Paragraph(content,12,Dim).text=note;
             }
             var offered=Batches(flow).Where(b=>Offered(flow,b)).ToList();
             if(offered.Count>0)
@@ -553,6 +570,16 @@ namespace BorderRepair.RepairProps
                 var tag=Label(button.transform,PartTag(part),12,44,Dim);tag.alignment=TextAnchor.LowerLeft;Stretch((RectTransform)tag.transform,7,3);
                 if(part.objectName==owner.SelectedTarget) button.targetGraphic.color=Rule;
             }
+        }
+
+        void RefreshReceiverBenchActions()
+        {
+            var bench = owner.BenchPresentation;
+            if (bench == null || flipCover == null || !flipCover.gameObject.activeInHierarchy) return;
+            flipCover.interactable = bench.CanFlipReceiverCover;
+            screwBath.interactable = owner.CanInteract && bench.CanStartScrewBath;
+            screwBath.GetComponentInChildren<Text>().text = bench.ScrewBathRunning ? "托盘电解中 · 可继续清理背盖"
+                : bench.ScrewBathFinished ? "螺丝除锈完成" : "螺丝托盘 · 脉冲电解除锈（可选）";
         }
 
         // Screw sets (same name stem, same verb) and the power-down / power-up pairs.
@@ -690,9 +717,18 @@ namespace BorderRepair.RepairProps
                 return "替换件 · 缺货，需采购";
             string kind=node.objectName.EndsWith("_New") ? "替换件 · 待装":node.objectName.EndsWith("_Fault") ? "故障件":"原件";
             if(node.objectName.EndsWith("_New")) return kind;
+            if (owner.BenchPresentation != null && owner.BenchPresentation.ReceiverRestorationBench)
+            {
+                if (IsReceiverScrew(node)) return kind + " · 螺丝托盘";
+                if (node.objectName == "RX_RearCover") return kind + " · 工作垫";
+            }
             bool parked=owner.BenchPresentation!=null && owner.BenchPresentation.ParkedVisual(node.objectName)!=null && !node.inventoryOnly;
             return kind+" · "+(node.inventoryOnly ? "零件栏":parked ? "台面":"已取下");
         }
+
+        static bool IsReceiverScrew(PropNode node) =>
+            node.objectName.StartsWith("RX_CoverScrew_", System.StringComparison.Ordinal) ||
+            node.objectName.StartsWith("RX_RFScrew_", System.StringComparison.Ordinal);
 
         static string ModuleLine(RepairPropFlow flow)
         {

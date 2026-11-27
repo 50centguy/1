@@ -771,7 +771,16 @@ namespace BorderRepair.RepairProps
                 var from = new Vector2(selRect.xMin, selRect.yMin);
                 // Never under the hint bar: flip above the part instead.
                 if (anchor.y - 40 < bandTop) { anchor.y = selRect.yMax + 52; from.y = selRect.yMax; }
-                Leader(from, anchor + new Vector2(140, -8), RepairPropCyberStyle.Amber, Key("selline:", owner.SelectedTarget));
+                var leaderEnd = anchor + new Vector2(140, -8);
+                if (owner.BenchPresentation != null && owner.BenchPresentation.ReceiverRestorationBench &&
+                    owner.SelectedTarget == "RX_RearCover" && flow.GetState("cover") == 1)
+                {
+                    // The screw tray occupies the foreground to the left of the loose cover.
+                    from = new Vector2(selRect.xMin, selRect.yMax);
+                    anchor = from + new Vector2(4, 54);
+                    leaderEnd = anchor + new Vector2(0, -32);
+                }
+                Leader(from, leaderEnd, RepairPropCyberStyle.Amber, Key("selline:", owner.SelectedTarget));
                 Tag(anchor, "▣ " + (node != null ? node.displayName : owner.SelectedTarget) + "\n" + state, RepairPropCyberStyle.Amber, 12, TextAnchor.UpperLeft, true);
             }
 
