@@ -178,6 +178,7 @@
 9. 推送需要用户自己先 `! gh auth login`；不要找凭证、不要改 remote。
 10. 不要自动重启电脑、重装 Unity、关闭安全软件或反复删缓存。旧的诊所自动续作/监看已暂停，不要自行恢复。
 11. 旧路径 `C:/Users/Administrator/Documents/Codex/clinic-props-int` 已删除，不要再用。
+12. 街区使用机器授权的商店素材，位于 `Assets/ThirdParty`。恢复 Git 版本时一并恢复该目录下对应版本的素材和 .meta，或从已授权的本机备份还原。可设置 `B1_DEPENDENCY_LIST` 为 D 盘输出文本路径，再用编辑器批处理入口 `BorderRepair.RepairProps.Editor.B1ReleaseDependencies.Export` 列出启用场景、B1 和 Resources 引用的商店文件。
 
 ## 测试
 

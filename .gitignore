@@ -43,3 +43,13 @@ Thumbs.db
 # Test runner leaves these behind when a run is interrupted
 /Assets/InitTestScene*.unity
 /Assets/InitTestScene*.unity.meta
+
+# Machine-local editor integration and independent review records
+/Tools/UnityTrueCLI/
+/Assets/Editor/UnityTrueCli/
+/Assets/Editor/UnityTrueCli.meta
+/.jury/
+
+# Store packages are licensed to the workstation owner.
+/Assets/ThirdParty/
+/Assets/ThirdParty.meta

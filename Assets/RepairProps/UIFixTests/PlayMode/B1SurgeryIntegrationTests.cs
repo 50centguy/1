@@ -23,6 +23,8 @@ namespace BorderRepair.RepairProps.UI.Tests
         bool priorTutorial, priorCompact, priorAutoHide, priorCursor;
         CursorLockMode priorLock;
         Keyboard keyboard, priorKeyboard;
+        InputSettings.EditorInputBehaviorInPlayMode previousInputRouting;
+        InputSettings.BackgroundBehavior previousBackgroundBehavior;
         float priorScale;
         Mouse mouse, priorMouse; bool nativeMouseEnabled;
         int priorCaptureRate;
@@ -45,6 +47,12 @@ namespace BorderRepair.RepairProps.UI.Tests
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            // A hidden editor may focus Project Settings while the Game View is capturing.
+            // Keep virtual device events in the player loop until this test gives them back.
+            previousInputRouting = InputSystem.settings.editorInputBehaviorInPlayMode;
+            previousBackgroundBehavior = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
             priorRun = TwoNightRun.Current;
             priorSave = TwoNightSave.OverrideDirectory;
             priorTutorial = Berth04Playable.StartTutorial;
@@ -81,6 +89,8 @@ namespace BorderRepair.RepairProps.UI.Tests
         public IEnumerator TearDown()
         {
             if (closeup != null) { closeup.Unscript(); closeup.Close(); }
+            InputSystem.settings.editorInputBehaviorInPlayMode = previousInputRouting;
+            InputSystem.settings.backgroundBehavior = previousBackgroundBehavior;
             InputSystem.onBeforeUpdate-=SendPointer;
             movie?.Dispose();
             Time.captureFramerate=priorCaptureRate;
