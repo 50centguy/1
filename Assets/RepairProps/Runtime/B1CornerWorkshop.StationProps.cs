@@ -5,7 +5,7 @@ namespace BorderRepair.RepairProps
     public sealed partial class B1CornerWorkshop
     {
         // Remove superseded meshes from this instance before registering pick targets or batching.
-        internal static void ArrangeServiceDesk(Transform bench, Transform host, Vector3 front)
+        public static void ArrangeServiceDesk(Transform bench, Transform host, Vector3 front)
         {
             var retired = Node(host, "Retired B1 desk dressing", Vector3.zero);
             retired.gameObject.SetActive(false);
@@ -115,7 +115,7 @@ namespace BorderRepair.RepairProps
             var cradle=Place(desk,"D29",new Vector3(-.035f,0,.056f),new Vector3(.176f,.010f,.230f));
             if (cradle != null)
             {
-                ReceiverBenchSeat=cradle.position+Vector3.up*.006f;
+                receiverCradle = cradle;
                 // Two rubber chocks support the raised end of the inclined housing.
                 foreach(float side in new[]{-.057f,.057f})
                     Box(desk,"Receiver cradle rubber stop",-.035f+side,.021f,.108f,.015f,.04f,.023f,rubber);
@@ -152,6 +152,12 @@ namespace BorderRepair.RepairProps
             cards.localRotation = Quaternion.Euler(-32f,0,0);
             Place(cards,"P02",new Vector3(0,.004f,.086f),new Vector3(.145f,.010f,.197f),new Vector3(0,90f,0));
             Place(cards,"P03",new Vector3(0,.004f,.259f),new Vector3(.195f,.003f,.108f),new Vector3(0,-4f,0));
+            // The sample display is a heavy sloped tray, so its front edge needs a
+            // visible shelf and two feet instead of reading as a floating panel.
+            Box(booth,"Sample display lower shelf",-.327f,.031f,-.222f,.250f,.012f,.198f,traySteel);
+            Box(booth,"Sample display left foot",-.435f,.050f,-.222f,.018f,.050f,.046f,graphite);
+            Box(booth,"Sample display right foot",-.219f,.050f,-.222f,.018f,.050f,.046f,graphite);
+            Box(booth,"Sample display rear brace",-.327f,.055f,-.135f,.022f,.058f,.018f,graphite);
             Place(booth,"P05",new Vector3(.405f,.238f,-.095f),new Vector3(.096f,.075f,.073f),new Vector3(0,90f,0));
             var clamp = Place(booth,"P01",new Vector3(0,.085f,-.038f),new Vector3(.175f,.106f,.113f));
             if (clamp != null) SpraySeatHeight = .075f;
@@ -189,7 +195,8 @@ namespace BorderRepair.RepairProps
             Box(bay,"Cover bay lip",0,.002f,cover.size.z*.5f+.002f,cover.size.x+.005f,.004f,.002f,graphite);
         }
 
-        public Vector3? ReceiverBenchSeat { get; private set; }
+        Transform receiverCradle;
+        public Vector3? ReceiverBenchSeat => receiverCradle != null ? receiverCradle.position + Vector3.up*.006f : null;
         public float SpraySeatHeight { get; private set; }
 
         readonly System.Collections.Generic.Dictionary<string,Material> stationFinishes =

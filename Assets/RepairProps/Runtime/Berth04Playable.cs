@@ -49,7 +49,6 @@ namespace BorderRepair.RepairProps
             var clinic = SceneManager.GetSceneByPath(PlayableClinicScene);
             // The loader belongs to this visit. Leaving the clinic releases its singleton and join.
             SceneManager.MoveGameObjectToScene(gameObject, clinic);
-            if (StartTutorial && BorderRepair.TwoNight.TwoNightRun.Current?.phase != BorderRepair.TwoNight.TwoNightPhase.Night2Open && !UnityEngine.XR.XRSettings.isDeviceActive) ClinicTutorialRuntime.Begin();
             var art = SceneManager.GetSceneByPath(InteriorArtScene);
             if (!art.isLoaded && SceneUtility.GetBuildIndexByScenePath(InteriorArtScene) >= 0)
             {
@@ -58,6 +57,7 @@ namespace BorderRepair.RepairProps
             }
             if (RepairBenchV2Runtime.Current is { } bench && bench.gameObject.scene == clinic)
                 bench.CompleteB1Placement(art);
+            if (StartTutorial && BorderRepair.TwoNight.TwoNightRun.Current?.phase != BorderRepair.TwoNight.TwoNightPhase.Night2Open && !UnityEngine.XR.XRSettings.isDeviceActive) ClinicTutorialRuntime.Begin();
 
             yield return LoadScene(DistrictScene, LoadSceneMode.Additive);
             var district = SceneManager.GetSceneByPath(DistrictScene);

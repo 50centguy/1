@@ -45,6 +45,39 @@ namespace BorderRepair.RepairProps.UI.Tests
 
                 var points = all.Single(t => t.GetComponent<B1BenchToolRestPoints>()).GetComponent<B1BenchToolRestPoints>();
                 var runtime = RepairBenchV2Runtime.Current;
+                var authoredStation = B1WorkshopAuthoring.FindInScene(art);
+                Assert.That(authoredStation, Is.Not.Null, "The B1 scene should contain editable stations.");
+                Assert.That(authoredStation.gameObject.activeInHierarchy, Is.False, "Only the live stations render in Play.");
+                var savedSurface = authoredStation.transform.Find("维修台本体/" + B1WorkshopAuthoring.SurfaceName);
+                var liveSurface = runtime.Bench.transform.Find(B1WorkshopAuthoring.SurfaceName);
+                SamePose(savedSurface, liveSurface);
+                SamePose(savedSurface.Find("B1 wall-side parts terminal"), liveSurface.Find("B1 wall-side parts terminal"));
+                var paintStation = authoredStation.transform.Find("B1 Corner Workshop/" + B1CornerWorkshop.PaintStationName);
+                var savedBooth = paintStation.Find("B1 Paint Booth");
+                var liveBooth = runtime.GetComponent<B1CornerWorkshop>().PaintBooth;
+                SamePose(savedBooth, liveBooth);
+                SamePose(paintStation.Find("B1 Rear Worktop"), liveBooth.parent.Find("B1 Rear Worktop"));
+                SamePose(savedBooth.Find("Paint Booth Shell/转盘总成"), liveBooth.Find("Paint Booth Shell/转盘总成"));
+                var dock = "Paint Booth Shell/Airbrush dock";
+                SamePose(savedBooth.Find(dock), liveBooth.Find(dock));
+                SamePose(liveBooth.Find(dock), liveBooth.Find(dock + "/V4 airbrush"));
+                var savedShell = savedBooth.Find("Paint Booth Shell");
+                var hose = savedShell.Find("Airbrush hose").GetComponent<LineRenderer>();
+                Assert.That(hose.useWorldSpace, Is.False);
+                Vector3 SavedVertex(int index) => hose.transform.TransformPoint(hose.GetPosition(index));
+                var savedGun = savedBooth.Find(dock + "/V4 airbrush");
+                Assert.That(Vector3.Distance(SavedVertex(0), savedShell.Find("Air supply").position), Is.LessThan(.001f));
+                Assert.That(Vector3.Distance(SavedVertex(hose.positionCount-1), savedGun.TransformPoint(new Vector3(-.00133f,-.04317f,0))), Is.LessThan(.001f));
+                var savedLights = savedBooth.GetComponentsInChildren<Light>(true);
+                var liveLights = liveBooth.GetComponentsInChildren<Light>(true);
+                Assert.That(liveLights.Length, Is.EqualTo(savedLights.Length));
+                for (int i = 0; i < liveLights.Length; i++)
+                {
+                    SamePose(savedLights[i].transform, liveLights[i].transform);
+                    Assert.That(liveLights[i].intensity, Is.EqualTo(savedLights[i].intensity).Within(.001f));
+                }
+                var liveTop = liveSurface.Find("BV2_Top");
+                Assert.That(liveTop.GetComponent<Collider>().enabled, Is.True, "Tabletop collision follows the authored surface.");
                 foreach (var name in new[] { "Screwdriver", "Spudger", "Cleaner", "Solvent", "Scraper", "Meter", "Loupe" })
                 {
                     var prop = runtime.FindProp("BV2_Tool_" + name);
@@ -72,6 +105,14 @@ namespace BorderRepair.RepairProps.UI.Tests
             {
                 Berth04Playable.StartTutorial = oldTutorial;
             }
+        }
+
+        static void SamePose(Transform saved, Transform live)
+        {
+            Assert.That(saved, Is.Not.Null);
+            Assert.That(live, Is.Not.Null, saved.name);
+            Assert.That(Vector3.Distance(saved.position, live.position), Is.LessThan(.001f), saved.name);
+            Assert.That(Quaternion.Angle(saved.rotation, live.rotation), Is.LessThan(.1f), saved.name);
         }
     }
 }

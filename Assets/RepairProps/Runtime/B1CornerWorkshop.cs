@@ -9,9 +9,12 @@ namespace BorderRepair.RepairProps
     [AddComponentMenu("")]
     public sealed partial class B1CornerWorkshop : MonoBehaviour
     {
+        public const string PaintStationName = "喷绘台总成";
         public Transform PaintBooth { get; private set; }
         public Renderer FilterFace { get; private set; }
         public Renderer Turntable { get; private set; }
+        public Renderer UniversalCarrier { get; private set; }
+        public Bounds BoothClearance => new Bounds(boothShell.TransformPoint(new Vector3(0,.218f,-.038f)), new Vector3(.40f,.394f,.40f));
 
         readonly List<UnityEngine.Object> owned = new List<UnityEngine.Object>();
         Material steel, enamel, graphite, rubber, bulb, liner;
@@ -50,6 +53,8 @@ namespace BorderRepair.RepairProps
             bulb = Stock("LampWarm", new Color(1f,.90f,.72f), .05f,.43f);
             bulb.EnableKeyword("_EMISSION");
             bulb.SetColor("_EmissionColor", new Color(1.7f,1.22f,.74f));
+            traySteel = new Material(graphite) { name = "Blued tray steel", mainTexture = null, color = new Color(.14f,.16f,.15f) };
+            owned.Add(traySteel);
 
             workshop = Node(transform, "B1 Corner Workshop", Vector3.zero);
             float surface = top.bounds.max.y;
@@ -81,12 +86,17 @@ namespace BorderRepair.RepairProps
             AddPegboard(model.First(r => r.name == "BV2_Pegboard").bounds);
             PaintBooth = Node(workshop,"B1 Paint Booth",new Vector3(-.60f,1.10f,2.26f));
             MakeBooth(surface - PaintBooth.position.y);
+            // Use the booth pivot so rotating the complete station keeps the supporting worktop with it.
+            var paintStation = Node(workshop, PaintStationName, PaintBooth.localPosition);
+            var supports = workshop.Cast<Transform>().Where(t => t == PaintBooth || t.name == "B1 Rear Worktop" ||
+                t.name == "Return apron" || t.name == "B1 Corner Drawer Pedestal" ||
+                t.name.StartsWith("Pedestal drawer ", StringComparison.Ordinal) ||
+                t.name.StartsWith("End frame ", StringComparison.Ordinal)).ToArray();
+            foreach (var part in supports) part.SetParent(paintStation, true);
             var cuttingMat = model.First(r => r.name == "BV2_Mat");
             var darkMat = new Material(cuttingMat.sharedMaterial) { name = "B1 worn green cutting mat", color = new Color(.70f,.76f,.66f) };
             owned.Add(darkMat);
             cuttingMat.sharedMaterial = darkMat;
-            traySteel = new Material(graphite) { name = "Blued tray steel", mainTexture = null, color = new Color(.14f,.16f,.15f) };
-            owned.Add(traySteel);
             DressServiceBench(cuttingMat.bounds);
         }
 
@@ -144,7 +154,12 @@ namespace BorderRepair.RepairProps
             go.transform.localPosition = at;
             go.transform.localScale = scale;
             var collider = go.GetComponent<Collider>();
-            if (!solid) { collider.enabled = false; Destroy(collider); }
+            if (!solid)
+            {
+                collider.enabled = false;
+                if (Application.isPlaying) Destroy(collider);
+                else DestroyImmediate(collider);
+            }
             var r = go.GetComponent<MeshRenderer>();
             r.sharedMaterial = material;
             return r;
@@ -235,7 +250,7 @@ namespace BorderRepair.RepairProps
             Box(panel,"Warm corner strip",.98f,-.045f,-.072f,.76f,.009f,.04f,bulb);
         }
 
-        Transform airbrush, airbrushDock, hoseSocket;
+        Transform boothShell, airbrush, airbrushDock, hoseSocket;
         LineRenderer airHose;
         public void PoseAirbrush(Camera camera, Vector3? surface)
         {
@@ -249,6 +264,11 @@ namespace BorderRepair.RepairProps
                 airbrush.SetPositionAndRotation(nozzle - rotation*(Vector3.right*(.0725f*airbrush.lossyScale.x)),rotation);
             }
             else airbrush.SetPositionAndRotation(airbrushDock.position,airbrushDock.rotation);
+            UpdateAirHose(airHose, hoseSocket, airbrush);
+        }
+
+        public static void UpdateAirHose(LineRenderer airHose, Transform hoseSocket, Transform airbrush)
+        {
             var start = hoseSocket.position;
             var end = airbrush.TransformPoint(new Vector3(-.00133f,-.04317f,0));
             Vector3 floor = hoseSocket.position - Vector3.up*.034f;
@@ -259,13 +279,14 @@ namespace BorderRepair.RepairProps
                 if(i>0 && i<airHose.positionCount-1)
                     point.y=Mathf.Max(floor.y+.002f,point.y-.075f*4*t*(1-t));
                 point+=hoseSocket.forward*.018f*Mathf.Sin(t*Mathf.PI);
-                airHose.SetPosition(i,point);
+                var vertex = airHose.useWorldSpace ? point : airHose.transform.InverseTransformPoint(point);
+                if ((airHose.GetPosition(i) - vertex).sqrMagnitude > 1e-12f) airHose.SetPosition(i,vertex);
             }
         }
 
         void MakeBooth(float baseY)
         {
-            var b = Node(PaintBooth,"Paint Booth Shell",Vector3.up*baseY);
+            var b = boothShell = Node(PaintBooth,"Paint Booth Shell",Vector3.up*baseY);
             var shell = Place(b,"P10",Vector3.zero,new Vector3(.95f,.501f,.56f),new Vector3(0,180f,0),keepPartNames:true);
             if (shell != null)
             {
@@ -292,20 +313,31 @@ namespace BorderRepair.RepairProps
                 airHose=Node(b,"Airbrush hose",Vector3.zero).gameObject.AddComponent<LineRenderer>();
                 airHose.positionCount=13; airHose.widthMultiplier=.004f;
                 airHose.numCornerVertices=3; airHose.numCapVertices=2;
-                airHose.sharedMaterial=rubber; airHose.useWorldSpace=true;
+                airHose.sharedMaterial=rubber; airHose.useWorldSpace=Application.isPlaying;
                 PoseAirbrush(null,null);
             }
             Disc(b,"Turntable bearing",new Vector3(0,.044f,-.038f),.145f,.040f,graphite);
             Turntable = Disc(b,"Paint Booth Turntable",new Vector3(0,.073f,-.038f),.166f,.022f,graphite);
             var platter = Turntable.gameObject.AddComponent<MeshCollider>();
             platter.sharedMesh = Turntable.GetComponent<MeshFilter>().sharedMesh;
+            UniversalCarrier = Disc(b,"Universal carrier plate",new Vector3(0,.079f,-.038f),.214f,.010f,traySteel);
+            var carrierCollider = UniversalCarrier.gameObject.AddComponent<MeshCollider>();
+            carrierCollider.sharedMesh = UniversalCarrier.GetComponent<MeshFilter>().sharedMesh;
+            Disc(b,"Medium adapter plate",new Vector3(0,.087f,-.038f),.168f,.006f,steel);
+            Disc(b,"Center anti-slip pad",new Vector3(0,.092f,-.038f),.112f,.004f,rubber);
+            foreach (float side in new[]{-1f,1f})
+            {
+                Box(b,"Carrier size rail X",side*.166f,.094f,-.038f,.008f,.006f,.115f,graphite);
+                Box(b,"Carrier size rail Z",-.166f,.094f,side*.077f,.115f,.006f,.008f,graphite);
+            }
             Box(b,"Turntable index plate",0,.071f,-.204f,.046f,.014f,.002f,enamel);
             for (int i=-1;i<=1;i+=2)
             {
                 var stripCenter = new Vector3(i*.445f,.226f,-.162f);
-                Box(b,"Inner wall lamp base",i*.451f,stripCenter.y,stripCenter.z,.020f,.224f,.040f,graphite);
                 var fixture = Node(b,"Vertical task lamp",stripCenter);
                 fixture.localRotation = Quaternion.Euler(0,-i*105f,0);
+                var mounting = Box(b,"Inner wall lamp base",i*.451f,stripCenter.y,stripCenter.z,.020f,.224f,.040f,graphite);
+                mounting.transform.SetParent(fixture,true);
                 Box(fixture,"Lamp bezel",0,0,0,.038f,.228f,.014f,steel);
                 Box(fixture,"Warm diffuser",0,0,.008f,.025f,.210f,.008f,bulb);
                 var origin = stripCenter + fixture.localRotation * (Vector3.forward*.015f);
@@ -317,8 +349,20 @@ namespace BorderRepair.RepairProps
                 taskLight.spotAngle = 112f;
                 taskLight.innerSpotAngle = 54f;
                 taskLight.transform.localRotation = Quaternion.LookRotation(new Vector3(0,.257f,-.055f)-origin);
+                taskLight.transform.SetParent(fixture,true);
             }
             DressPaintBooth(b);
+            var turntable = Node(b, "转盘总成", Turntable.transform.localPosition);
+            foreach (var part in b.Cast<Transform>().Where(t => t == Turntable.transform || t == UniversalCarrier.transform ||
+                t.name == "Turntable bearing" || t.name == "Medium adapter plate" || t.name == "Center anti-slip pad" ||
+                t.name.StartsWith("Carrier size rail", StringComparison.Ordinal) || t.name == "Turntable index plate" ||
+                t.name == "W40 P01").ToArray())
+                part.SetParent(turntable, true);
+            if (airbrush != null)
+            {
+                b.Find("Airbrush dock backing plate").SetParent(airbrushDock,true);
+                airbrush.SetParent(airbrushDock,true);
+            }
             AddDuct(b);
         }
 
@@ -396,6 +440,7 @@ namespace BorderRepair.RepairProps
 
         void OnDestroy()
         {
+            if (!Application.isPlaying) return;
             if (benchSign != null) benchSign.alpha = originalSignAlpha;
             if (workshop != null) Destroy(workshop.gameObject);
             foreach (var asset in owned) if (asset != null) Destroy(asset);

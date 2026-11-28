@@ -147,8 +147,13 @@ namespace BorderRepair.RepairProps.Cosmetics
         bool AimedAtDestination()
         {
             if (!Carrying || !clinic.CanAimAtWorkSurface || workshop == null || workshop.Turntable == null) return false;
+            var carrier = workshop.UniversalCarrier != null
+                ? workshop.UniversalCarrier.bounds
+                : workshop.Turntable.bounds;
             var area = Phase == TransferPhase.ToBench ? matArea :
-                new Bounds(PlatterTop + Vector3.up * (.035f - workshop.SpraySeatHeight), new Vector3(.36f, .14f, .36f));
+                new Bounds(new Vector3(carrier.center.x, PlatterTop.y + .035f - workshop.SpraySeatHeight, carrier.center.z),
+                    new Vector3(Mathf.Max(.36f, carrier.size.x - .018f), .14f,
+                        Mathf.Max(.36f, carrier.size.z - .018f)));
             var eye = clinic.WalkingEye;
             var ray = new Ray(eye.position, eye.forward);
             if (!area.IntersectRay(ray, out float distance) || distance > clinic.WalkingReach) return false;
@@ -173,7 +178,7 @@ namespace BorderRepair.RepairProps.Cosmetics
 
             // Parent to the stationary booth, outside the scaled cylinder transform.
             item.transform.SetParent(workshop.PaintBooth, true);
-            // The booth opens toward world -Z. Face the clamped panel toward this station.
+            // The booth opens toward its local -Z.
             yaw = 0f;
             tilt = 0f;
             SeatOnPlatter();
@@ -192,7 +197,7 @@ namespace BorderRepair.RepairProps.Cosmetics
             float halfFov = Mathf.Min(PaintCamera.fieldOfView, Camera.VerticalToHorizontalFieldOfView(
                 PaintCamera.fieldOfView, Mathf.Max(.1f, PaintCamera.aspect))) * .5f * Mathf.Deg2Rad;
             float range = radius * 1.12f / Mathf.Sin(halfFov);
-            var direction = new Vector3(0f, .32f, -1f).normalized;
+            var direction = workshop.PaintBooth.TransformDirection(new Vector3(0f, .32f, -1f)).normalized;
             PaintCamera.transform.SetPositionAndRotation(bounds.center + direction * range, Quaternion.LookRotation(-direction));
             Phase = TransferPhase.Booth;
             clinic.ShowWorkSurfaceHint(null);

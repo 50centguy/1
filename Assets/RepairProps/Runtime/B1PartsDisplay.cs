@@ -93,6 +93,7 @@ namespace BorderRepair.RepairProps
 
         void OnDestroy()
         {
+            if (!Application.isPlaying) return;
             foreach(var m in finishes) if(m) Destroy(m);
         }
     }

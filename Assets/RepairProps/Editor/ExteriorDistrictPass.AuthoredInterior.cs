@@ -101,11 +101,11 @@ namespace BorderRepair.RepairProps.EditorTools
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode ||
                 !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            EditorSceneManager.OpenScene(Berth04Playable.PlayableClinicScene, OpenSceneMode.Single);
+            var clinic = EditorSceneManager.OpenScene(Berth04Playable.PlayableClinicScene, OpenSceneMode.Single);
             EditorSceneManager.OpenScene(PlayableDistrict, OpenSceneMode.Additive);
             var art = EditorSceneManager.OpenScene(Berth04Playable.InteriorArtScene, OpenSceneMode.Additive);
             SceneManager.SetActiveScene(art);
-            Selection.activeGameObject = art.GetRootGameObjects().FirstOrDefault();
+            Selection.activeGameObject = B1WorkshopAuthoringEditor.Open(art, clinic);
         }
 
         static void KeepAuthoredInterior()

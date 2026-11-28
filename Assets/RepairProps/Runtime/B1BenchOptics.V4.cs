@@ -58,7 +58,8 @@ namespace BorderRepair.RepairProps
             {
                 Debug.LogWarning("[B1 optics] No usable 3D housing in WorkbenchV4/" + key, asset);
                 holder.gameObject.SetActive(false);
-                Destroy(holder.gameObject);
+                if (Application.isPlaying) Destroy(holder.gameObject);
+                else DestroyImmediate(holder.gameObject);
                 return null;
             }
             float scale = Mathf.Min(envelope.x / size.x, Mathf.Min(envelope.y / size.y, envelope.z / size.z));

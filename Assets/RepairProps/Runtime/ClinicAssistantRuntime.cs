@@ -343,6 +343,10 @@ namespace BorderRepair.RepairProps
             var southRotation = homeRotation * Quaternion.Euler(0, 90, 0);    // face the counter's pass-through (-Z)
             var benchRotation = homeRotation * Quaternion.Euler(0, -90, 0);   // face the bench (+Z)
             if (L != null) { southRotation = Quaternion.Euler(0, L.counterYaw, 0); benchRotation = Quaternion.Euler(0, L.benchYaw, 0); }
+            var benchLane = clinic.MapWorkbenchPoint(BenchLane);
+            var benchHover = clinic.MapWorkbenchPoint(BenchHover);
+            var landingRotation = clinic.WorkbenchRotation;
+            benchRotation = landingRotation * benchRotation;
             // Lift clear of the yoke before leaving. Use the same vertical leg on return.
             Vector3 overDock = new Vector3(homePosition.x, DockOut.y, homePosition.z);
             if (InB1)
@@ -369,31 +373,32 @@ namespace BorderRepair.RepairProps
             yield return Jaw(0);
             yield return Fly(southRotation, CounterHover, CounterLane);
             yield return Turn(southRotation, benchRotation, CounterLane);
-            yield return Fly(benchRotation, CounterLane, BenchLane, BenchHover);
+            yield return Fly(benchRotation, CounterLane, benchLane, benchHover);
             yield return Jaw(1);
             crateOnTray = false;
             float top = clinic.BenchTopWorldY > .5f ? clinic.BenchTopWorldY : BenchSpot.y;
-            var rest = new Vector3(BenchSpot.x, top + CrateSize.y * .5f, BenchSpot.z);
+            var spot = clinic.MapWorkbenchPoint(BenchSpot);
+            var rest = new Vector3(spot.x, top + CrateSize.y * .5f, spot.z);
             var from = crate.transform.position; var fromRotation = crate.transform.rotation;
-            if (InB1) yield return TransferCrate(rest, Quaternion.identity);
+            if (InB1) yield return TransferCrate(rest, landingRotation);
             else for (float t = 0; t < .35f; t += Time.deltaTime)
             {
                 crate.transform.SetPositionAndRotation(Vector3.Lerp(from, rest, Mathf.SmoothStep(0, 1, t / .35f)),
                     Quaternion.Slerp(fromRotation, Quaternion.identity, t / .35f));
                 yield return null;
             }
-            crate.transform.SetPositionAndRotation(rest, Quaternion.identity);
+            crate.transform.SetPositionAndRotation(rest, landingRotation);
             if (benchCrate != null) Destroy(benchCrate);   // the newest delivery replaces the last one on the bench
             benchCrate = crate; crate = null; benchCrateAt = Time.unscaledTime;
             Hauls++;
             SayGroup("parts-delivered");
             yield return Jaw(0);
-            yield return Fly(benchRotation, BenchHover, BenchLane);
-            yield return Turn(benchRotation, homeRotation, BenchLane);
+            yield return Fly(benchRotation, benchHover, benchLane);
+            yield return Turn(benchRotation, homeRotation, benchLane);
             if (InB1)
-                yield return Fly(homeRotation, BenchLane, EastLane, WestLane, DockOut, overDock, homePosition);
+                yield return Fly(homeRotation, benchLane, EastLane, WestLane, DockOut, overDock, homePosition);
             else
-                yield return Fly(homeRotation, BenchLane, WestLane, DockOut, homePosition);
+                yield return Fly(homeRotation, benchLane, WestLane, DockOut, homePosition);
             ReturnTray();
             yield return Blend(v => { if (overlay != null) { overlay.RightWeight = v; overlay.LeftWeight = v; } }, 1, 0, .9f);
             robot.SetPositionAndRotation(homePosition, homeRotation);

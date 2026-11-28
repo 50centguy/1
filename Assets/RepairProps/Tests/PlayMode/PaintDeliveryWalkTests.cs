@@ -59,9 +59,9 @@ namespace BorderRepair.RepairProps.Tests
             var plankSolid=GameObject.Find("Solid - Plank on blocks under the floor stock").GetComponent<Collider>();
             Assert.That(Mathf.Abs(plank.center.x-plankSolid.bounds.center.x),Is.LessThan(.015f),"visible floor stock aligned with player collision");
             var walls=hood.GetComponentsInChildren<Renderer>();
-            var left=walls.Single(r=>r.name=="Left splash cheek").bounds;
-            var right=walls.Single(r=>r.name=="Right splash cheek").bounds;
-            var pan=walls.Single(r=>r.name=="Spill pan").bounds;
+            var left=InFrame(walls.Single(r=>r.name=="Left splash cheek"), hood.transform);
+            var right=InFrame(walls.Single(r=>r.name=="Right splash cheek"), hood.transform);
+            var pan=InFrame(walls.Single(r=>r.name=="Spill pan"), hood.transform);
             var usable=right.min.x-left.max.x;
             log.AppendLine($"paint booth measured outer width {pan.size.x:F3}, clear opening {usable:F3}, pan depth {pan.size.z:F3}");
             Assert.That(usable,Is.GreaterThan(.8f));
@@ -102,6 +102,8 @@ namespace BorderRepair.RepairProps.Tests
             File.WriteAllText(Path.Combine(Berth04Measure.OutDir,"delivery-check.txt"),log.ToString());
             File.WriteAllText(Path.Combine(Berth04Measure.OutDir,"delivery-trajectory.csv"),path.ToString());
             Assert.That(bot.Hauls,Is.EqualTo(1));Assert.IsNotNull(bot.BenchCrate);
+            Assert.That(Quaternion.Angle(bot.BenchCrate.transform.rotation, clinic.WorkbenchRotation), Is.LessThan(.1f),
+                "settled crate keeps its authored-table delivery orientation");
             var workSurface=GameObject.Find("BV2_Top").GetComponent<Renderer>().bounds;
             var delivered=bot.BenchCrate.GetComponentsInChildren<Renderer>().Select(r=>r.bounds).ToArray();
             var footprint=delivered[0];
@@ -179,6 +181,21 @@ namespace BorderRepair.RepairProps.Tests
             Assert.That(bot.Hauls,Is.EqualTo(firstCount+1));
             Assert.That(Vector3.Distance(home,bot.Robot.position),Is.LessThan(.005f));
             Assert.That(laneGap,Is.GreaterThan(0));
+        }
+
+        // Opening width and depth are measured along the booth axes even after a Scene rotation.
+        static Bounds InFrame(Renderer part, Transform frame)
+        {
+            var local = part.localBounds;
+            var toFrame = frame.worldToLocalMatrix * part.localToWorldMatrix;
+            var bounds = new Bounds(toFrame.MultiplyPoint3x4(local.center), Vector3.zero);
+            for (var corner = 0; corner < 8; corner++)
+            {
+                var offset = new Vector3((corner & 1) == 0 ? -1f : 1f, (corner & 2) == 0 ? -1f : 1f,
+                    (corner & 4) == 0 ? -1f : 1f);
+                bounds.Encapsulate(toFrame.MultiplyPoint3x4(local.center + Vector3.Scale(local.extents, offset)));
+            }
+            return bounds;
         }
 
         static float HorizontalGap(Bounds b,CharacterController cc)

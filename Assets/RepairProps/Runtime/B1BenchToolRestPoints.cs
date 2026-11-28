@@ -19,18 +19,34 @@ namespace BorderRepair.RepairProps
 
         public bool TryGetPose(string tool, out Pose pose)
         {
-            foreach (var placement in placements)
+            if (TryGetPoint(tool, out var point))
             {
-                if (placement.tool != tool || !placement.point) continue;
-                pose = new Pose(placement.point.position, placement.point.rotation);
+                pose = new Pose(point.position, point.rotation);
                 return true;
             }
-
             pose = Pose.identity;
             return false;
         }
 
+        public bool TryGetPoint(string tool, out Transform point)
+        {
+            foreach (var placement in placements)
+            {
+                if (placement.tool != tool || !placement.point) continue;
+                point = placement.point;
+                return true;
+            }
+            point = null;
+            return false;
+        }
+
 #if UNITY_EDITOR
+        public void ReplacePoint(Transform previous, Transform replacement)
+        {
+            for (int i = 0; i < placements.Length; i++)
+                if (placements[i].point == previous) placements[i].point = replacement;
+        }
+
         [UnityEditor.DrawGizmo(UnityEditor.GizmoType.Selected | UnityEditor.GizmoType.InSelectionHierarchy)]
         static void DrawRestPoints(B1BenchToolRestPoints authoring, UnityEditor.GizmoType gizmoType)
         {

@@ -185,6 +185,7 @@ namespace BorderRepair.RepairProps
         void OnDestroy()
         {
             if (observed != null) observed.Changed -= ReadCommitted;
+            if (!Application.isPlaying) return;
             foreach (var material in finishes) Destroy(material);
         }
     }

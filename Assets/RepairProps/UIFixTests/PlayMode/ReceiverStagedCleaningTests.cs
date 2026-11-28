@@ -89,6 +89,32 @@ namespace BorderRepair.RepairProps.UI.Tests
             if (Directory.Exists(isolatedSave)) Directory.Delete(isolatedSave, true);
         }
 
+        [UnityTest]
+        public IEnumerator AuthoredScrewdriverCanBePickedAndReturned()
+        {
+            Assert.That(clinic.Interact(ClinicTradeAction.Receive), Is.True, clinic.LastMessage);
+            clinic.Counter.DismissDialogue();
+            Assert.That(clinic.PlaceOnBench(), Is.True);
+            var inspector = clinic.Station.Inspector;
+            var bridge = inspector.CurrentItem.GetComponent<RepairPropStationBridge>();
+            yield return Until(() => bridge.CanInteract, "receiver accepts tools");
+            RepairPropWorkspaceLayout.AutoHide = true;
+            RepairPropWorkspaceLayout.Pinned = false;
+            var bench = RepairBenchV2Runtime.Current;
+            var driver = bench.FindProp("BV2_Tool_Screwdriver");
+            var homes = Object.FindFirstObjectByType<B1BenchToolRestPoints>();
+            Assert.That(homes.TryGetPose(driver.name, out var home), Is.True);
+            yield return Pick(driver, inspector.ViewCamera, bridge);
+            var surfacePoint = (Vector2)inspector.ViewCamera.WorldToScreenPoint(inspector.CurrentItem.transform.position);
+            yield return Move(new MouseState {position = surfacePoint});
+            yield return Until(() => driver.InHand && Vector3.Distance(driver.transform.position, home.position) > .02f,
+                "physical driver picked at its authored location");
+            yield return Move(new MouseState {position = surfacePoint}.WithButton(MouseButton.Right));
+            yield return Move(new MouseState {position = surfacePoint});
+            yield return Until(() => !driver.InHand && Vector3.Distance(driver.transform.position, home.position) < .001f &&
+                Quaternion.Angle(driver.transform.rotation, home.rotation) < .1f, "driver returned to the saved pose");
+        }
+
         [UnityTest, Timeout(180000)]
         public IEnumerator FirstReceiver_UsesStagedToolsAndLocalStrokes_ThenReturnsToRepair()
         {

@@ -54,12 +54,50 @@ namespace BorderRepair.TwoNight
         public Transform ConsoleCameraAnchor => consoleCameraAnchor;
         public float TradeSupportWorldY(Transform anchor)
         {
+            if (anchor == workAnchor && authoredBenchHeight.HasValue) return authoredBenchHeight.Value;
             var bench = anchor == workAnchor ? anchor.GetComponentInParent<Renderer>() : null;
             return bench != null ? bench.bounds.max.y : anchor.TransformPoint(Vector3.up * tradeSupportHeight).y;
         }
         public bool Initialized { get; private set; }
         public string WholeEngineLog { get; private set; }
         public Vector3 BenchStandPoint => benchStandPoint;
+        float? authoredBenchHeight;
+        bool workbenchLayoutPending;
+        Matrix4x4 authoredWorkbenchPose = Matrix4x4.identity;
+
+        public Quaternion WorkbenchRotation => authoredWorkbenchPose.rotation;
+        public Vector3 MapWorkbenchPoint(Vector3 point) => authoredWorkbenchPose.MultiplyPoint3x4(point);
+
+        public void BeginWorkbenchLayout() => workbenchLayoutPending = true;
+        public void EndWorkbenchLayout() => workbenchLayoutPending = false;
+
+        public void RelocateWorkbench(Matrix4x4 oldToNew, Quaternion turn, Renderer surface, float surfaceHeightOffset)
+        {
+            if (workAnchor == null) return;
+            authoredBenchHeight = TradeSupportWorldY(workAnchor) + surfaceHeightOffset;
+            authoredWorkbenchPose = oldToNew;
+            Move(workAnchor);
+            if (consoleCameraAnchor != null && !consoleCameraAnchor.IsChildOf(workAnchor))
+                Move(consoleCameraAnchor);
+            if (inspectionStage != null && !inspectionStage.IsChildOf(workAnchor))
+                Move(inspectionStage);
+            workAnchor.SetParent(surface.transform, true);
+            benchStandPoint = oldToNew.MultiplyPoint3x4(benchStandPoint);
+            benchTopY = authoredBenchHeight.Value;
+            if (State.phase == TwoNightPhase.Night2Open)
+            {
+                foreach (var zone in new[] { flow.MatZone, flow.OldTrayZone })
+                {
+                    if (zone == null) continue;
+                    Move(zone.transform);
+                    if (zone.landing != null && !zone.landing.IsChildOf(zone.transform)) Move(zone.landing);
+                }
+                if (flow.NewBearing != null) Move(flow.NewBearing.transform);
+            }
+
+            void Move(Transform point) =>
+                point.SetPositionAndRotation(oldToNew.MultiplyPoint3x4(point.position), turn * point.rotation);
+        }
         public bool ConsoleOpen { get; private set; }
         public string LastMessage { get; private set; }
         public bool RoomWalking => !ConsoleOpen && !remoteCloseup && flow.Rig.Walking;
@@ -160,6 +198,7 @@ namespace BorderRepair.TwoNight
                     counter.RetryVisible || counter.DialogueVisible);
             // The original station and dock initialize through their own Start methods.
             yield return null;
+            while (workbenchLayoutPending) yield return null;
             if (State.phase == TwoNightPhase.Night1Counter || State.phase == TwoNightPhase.Night1Ledger)
             {
                 station.enabled = false;

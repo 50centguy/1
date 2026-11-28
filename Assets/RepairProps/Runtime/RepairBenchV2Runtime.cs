@@ -39,6 +39,7 @@ namespace BorderRepair.RepairProps
         readonly List<Light> darkened = new List<Light>();
         readonly List<RepairBenchProp> props = new List<RepairBenchProp>();
         GameObject bench;
+        Transform displayScreen;
         Transform benchTop;
         Vector3 benchFront;
         bool placementCompleted;
@@ -113,53 +114,106 @@ namespace BorderRepair.RepairProps
             bench = Instantiate(prefab);
             bench.name = "RepairBenchV2";
             SceneManager.MoveGameObjectToScene(bench, gameObject.scene);
-            var reference = Find(bench.transform, "Ref_BenchTopOrigin");
-            // The new FBX shares the old bench's frame and export axes, so its reference empty lands on Bench_Top's pivot.
-            bench.transform.rotation = benchTop.rotation * Quaternion.Inverse(reference.rotation) * bench.transform.rotation;
-            bench.transform.position += benchTop.position - reference.position;
+            AlignToBenchTop(bench.transform, benchTop);
             HideOldBench();
-            var lip = Find(bench.transform, "BV2_TopLip");
-            var front = Vector3.ProjectOnPlane(lip.position - reference.position, Vector3.up).normalized;
-            if (gameObject.scene.path == PlayableClinicPath)
-            {
-                var optics = new GameObject("B1 optical instruments").transform;
-                optics.SetParent(bench.transform, false);
-                ServiceMatBounds = Find(bench.transform, "BV2_Mat").GetComponent<Renderer>().bounds;
-                B1CornerWorkshop.ArrangeServiceDesk(bench.transform, transform, front);
-                optics.gameObject.AddComponent<B1BenchOptics>().Fit(bench.transform, ServiceMatBounds, front, transform);
-            }
-            benchFront = front;
-            SetupProps(front);
-            if (gameObject.scene.path == PlayableClinicPath) WorkbenchToolModels.Install(bench.transform);
-            SetupCrt(front);
-            SetupFixture(front);
-            koi = Find(bench.transform, "BV2_Holo_Koi");
-            puck = Find(bench.transform, "BV2_HoloPuck");
-            catArm = Find(bench.transform, "BV2_LuckyCat_Arm");
-            if (koi != null && puck != null) { koiRest = koi.rotation; koiOffset = koi.position - puck.position; }
-            if (catArm != null) { catRest = catArm.localRotation; catAxis = Quaternion.Inverse(catArm.rotation) * Vector3.Cross(Vector3.up, front).normalized; }
-            if (string.Equals(gameObject.scene.path, PlayableClinicPath, StringComparison.OrdinalIgnoreCase))
-                gameObject.AddComponent<B1CornerWorkshop>().Build(bench.transform, hidden);
-            // Finish only once authored tool poses are available. Static batching bakes the loupe cradle.
-            if (gameObject.scene.path != PlayableClinicPath || Berth04Playable.Current == null)
-                CompleteB1Placement(default);
-            // The work order's service manual: a printed copy on the B1 bench, the same reader behind the visor button.
-            if (string.Equals(gameObject.scene.path, PlayableClinicPath, StringComparison.OrdinalIgnoreCase))
-            {
-                Manual = bench.AddComponent<ReceiverServiceManual>();
-                if (Manual.Install(reference.position, front)) props.Add(Manual.DeskProp);
-                else { Destroy(Manual); Manual = null; }
-            }
+            bool isB1 = gameObject.scene.path == PlayableClinicPath;
+            displayScreen = isB1 ? BuildB1Visuals(bench.transform, transform, hidden) : Find(bench.transform, "BV2_Crt_Screen");
+            clinic = FindFirstObjectByType<UnifiedClinicDirector>();
+            if (isB1 && clinic != null) clinic.BeginWorkbenchLayout();
+            if (!isB1 || Berth04Playable.Current == null)
+                CompleteB1Placement(SceneManager.GetSceneByPath(Berth04Playable.InteriorArtScene));
+        }
+
+        public static void AlignToBenchTop(Transform bench, Transform top)
+        {
+            var reference = Find(bench, "Ref_BenchTopOrigin");
+            bench.rotation = top.rotation * Quaternion.Inverse(reference.rotation) * bench.rotation;
+            bench.position += top.position - reference.position;
+        }
+
+        static Vector3 FrontOf(Transform bench) => Vector3.ProjectOnPlane(
+            Find(bench, "BV2_TopLip").position - Find(bench, "Ref_BenchTopOrigin").position, Vector3.up).normalized;
+
+        public static Transform BuildB1Visuals(Transform bench, Transform host, IEnumerable<Renderer> originals)
+        {
+            var front = FrontOf(bench);
+            var mat = Find(bench, "BV2_Mat").GetComponent<Renderer>();
+            var defaultMat = mat.bounds;
+            B1CornerWorkshop.ArrangeServiceDesk(bench, host, front);
+            var optics = new GameObject("B1 optical instruments").AddComponent<B1BenchOptics>();
+            optics.transform.SetParent(bench, false);
+            optics.Fit(bench, defaultMat, front, host);
+            WorkbenchToolModels.Install(bench);
+
+            var terminal = new GameObject("B1 wall-side parts terminal").AddComponent<B1PartsDisplay>();
+            terminal.transform.SetParent(bench, false);
+            var screen = terminal.Fit(bench, Find(bench, "BV2_Crt_Screen"), front);
+            var workshop = host.gameObject.AddComponent<B1CornerWorkshop>();
+            workshop.Build(bench, originals);
+
+            var surface = new GameObject(B1WorkshopAuthoring.SurfaceName).transform;
+            surface.SetParent(bench, false);
+            surface.SetPositionAndRotation(Find(bench, "BV2_Top").GetComponent<Renderer>().bounds.center,
+                Quaternion.LookRotation(-front, Vector3.up));
+            var benchPieces = bench.Cast<Transform>().Where(t => t.name == "BV2_Top" ||
+                t.name == "BV2_TopLip" || t.name == "Ref_BenchTopOrigin" || t.name == "BV2_HazardTape" ||
+                t.name == "BV2_Organizer" || t.name.StartsWith("BV2_Tool", StringComparison.Ordinal) ||
+                t.name == "Task lamp mounting" || t.name == "Cutting mat footprint").ToArray();
+            foreach (var piece in benchPieces) piece.SetParent(surface, true);
+            optics.transform.SetParent(surface, true);
+            terminal.transform.SetParent(surface, true);
+            var desk = host.Find("B1 Corner Workshop/B1 desk accessories");
+            if (desk != null) desk.SetParent(surface, true);
+            var fixture = new GameObject("外部测试仪").transform;
+            fixture.SetParent(surface, false);
+            fixture.position = Find(bench, "BV2_Fixture").position;
+            foreach (var part in bench.Cast<Transform>().Where(t => t.name.StartsWith("BV2_Fixture", StringComparison.Ordinal)).ToArray())
+                part.SetParent(fixture, true);
+            var bulb = Find(bench, "BV2_Lamp_Bulb");
+            if (bulb != null) CreateLamp(bulb, mat.transform.position, .42f);
+            return screen;
         }
 
         internal void CompleteB1Placement(Scene art)
         {
             if (!bench || placementCompleted) return;
             placementCompleted = true;
+            bool isB1 = gameObject.scene.path == PlayableClinicPath;
+            var mat = Find(bench.transform, "BV2_Mat").GetComponent<Renderer>();
+            var liveTop = Find(bench.transform, "BV2_Top").GetComponent<Renderer>();
+            var fixture = Find(bench.transform, "外部测试仪");
+            var fixtureFront = fixture != null ? fixture.InverseTransformDirection(FrontOf(bench.transform)) : Vector3.zero;
+            if (isB1 && art.isLoaded && B1WorkshopAuthoring.FindInScene(art) is { HasPreview: true } authored)
+            {
+                var surface = bench.transform.Find(B1WorkshopAuthoring.SurfaceName);
+                var oldPose = new Pose(surface.position, surface.rotation);
+                float oldTop = liveTop.bounds.max.y;
+                authored.ApplyToRuntime(bench.transform, transform);
+                var turn = surface.rotation * Quaternion.Inverse(oldPose.rotation);
+                var oldToNew = Matrix4x4.TRS(surface.position, surface.rotation, Vector3.one) *
+                    Matrix4x4.TRS(oldPose.position, oldPose.rotation, Vector3.one).inverse;
+                if (clinic != null) clinic.RelocateWorkbench(oldToNew, turn, liveTop, liveTop.bounds.max.y - oldTop);
+                foreach (var collider in benchTop.GetComponents<Collider>().Where(c => c.enabled))
+                {
+                    collider.enabled = false;
+                    disabled.Add(collider);
+                }
+                GetComponent<B1CornerWorkshop>().PoseAirbrush(null, null);
+            }
+            benchFront = FrontOf(bench.transform);
+            ServiceMatBounds = mat.bounds;
+            SetupProps(benchFront);
+            SetupCrt(benchFront, displayScreen, isB1);
+            SetupFixture(fixture != null ? fixture.TransformDirection(fixtureFront) : benchFront);
+            koi = Find(bench.transform, "BV2_Holo_Koi");
+            puck = Find(bench.transform, "BV2_HoloPuck");
+            catArm = Find(bench.transform, "BV2_LuckyCat_Arm");
+            if (koi != null && puck != null) { koiRest = koi.rotation; koiOffset = koi.position - puck.position; }
+            if (catArm != null) { catRest = catArm.localRotation; catAxis = Quaternion.Inverse(catArm.rotation) * Vector3.Cross(Vector3.up, benchFront).normalized; }
             if (art.isLoaded)
             {
                 var rests = art.GetRootGameObjects()
-                    .Select(root => root.GetComponentInChildren<B1BenchToolRestPoints>())
+                    .Select(root => root.GetComponentInChildren<B1BenchToolRestPoints>(true))
                     .FirstOrDefault(points => points != null);
                 if (rests != null)
                     foreach (var prop in props)
@@ -170,24 +224,37 @@ namespace BorderRepair.RepairProps
                         prop.Initialize(benchFront);
                     }
             }
+            if (isB1)
+            {
+                var reference = Find(bench.transform, "Ref_BenchTopOrigin");
+                Manual = bench.AddComponent<ReceiverServiceManual>();
+                if (Manual.Install(reference.position, benchFront)) props.Add(Manual.DeskProp);
+                else { Destroy(Manual); Manual = null; }
+            }
             SetupLeads();
             StaticRenderers = V2StaticBatch.Combine(bench, t => t.GetComponent<RepairBenchProp>() != null
                 || t.name.StartsWith("BV2_Tool_Meter_Probe", StringComparison.Ordinal)
                 || t.name.StartsWith("BV2_Fixture_Needle", StringComparison.Ordinal) || t == koi || t == catArm);
+            if (isB1 && clinic != null) clinic.EndWorkbenchLayout();
+        }
+
+        public static IEnumerable<Renderer> OldBenchRenderers(Transform benchTop)
+        {
+            var root = benchTop;
+            while (root.parent != null && !root.name.StartsWith("WorkbenchArea", StringComparison.Ordinal)) root = root.parent;
+            var arm = benchTop.gameObject.scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Transform>(true))
+                .FirstOrDefault(t => t.name == MonitorArm);
+            var candidates = root.GetComponentsInChildren<Renderer>(true).Where(r => HiddenPrefixes.Any(p => r.name.StartsWith(p, StringComparison.Ordinal)));
+            return arm == null ? candidates : candidates.Concat(arm.GetComponentsInChildren<Renderer>(true));
         }
 
         void HideOldBench()
         {
-            var root = benchTop;
-            while (root.parent != null && !root.name.StartsWith("WorkbenchArea", StringComparison.Ordinal)) root = root.parent;
             // The old task lamp's light (soft shadows) would double up with the V2 lamp: retire it with its mesh.
             // (It lives in the scene's lighting rig, not under the bench.)
             foreach (var light in gameObject.scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Light>(true)))
                 if (light.enabled && light.name.StartsWith("Bench_WorkLamp", StringComparison.Ordinal)) { light.enabled = false; darkened.Add(light); }
-            var arm = gameObject.scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Transform>(true)).FirstOrDefault(t => t.name == MonitorArm);
-            var candidates = root.GetComponentsInChildren<Renderer>(true).Where(r => HiddenPrefixes.Any(p => r.name.StartsWith(p, StringComparison.Ordinal)));
-            if (arm != null) candidates = candidates.Concat(arm.GetComponentsInChildren<Renderer>(true));
-            foreach (var renderer in candidates)
+            foreach (var renderer in OldBenchRenderers(benchTop))
             {
                 if (renderer.forceRenderingOff) continue;
                 renderer.forceRenderingOff = true;
@@ -202,17 +269,14 @@ namespace BorderRepair.RepairProps
         {
             foreach (var mesh in bench.GetComponentsInChildren<MeshFilter>(true))
                 // No collider on the 4 mm service mat: parked parts rest on the bench top through it (as with the old mat).
-                if (mesh.GetComponent<Collider>() == null && mesh.sharedMesh != null && mesh.name != "BV2_Mat")
+                if (mesh.GetComponent<Collider>() == null && mesh.sharedMesh != null &&
+                    mesh.name != "BV2_Mat" && mesh.GetComponent<MeshRenderer>() is { enabled: true })
                     mesh.gameObject.AddComponent<MeshCollider>().sharedMesh = mesh.sharedMesh;
             var bulb = Find(bench.transform, "BV2_Lamp_Bulb");
             if (bulb != null)
             {
-                lamp = new GameObject("BV2_LampLight").AddComponent<Light>();
-                lamp.transform.SetParent(bulb, false);
-                lamp.type = LightType.Spot; lamp.color = new Color(1f, .8f, .55f); lamp.intensity = gameObject.scene.path == PlayableClinicPath ? .42f : 2.0f; lamp.range = 2.2f;
-                lamp.spotAngle = 80; lamp.innerSpotAngle = 35; lamp.shadows = LightShadows.Hard; lamp.shadowStrength = .55f;
-                var aim = Find(bench.transform, "BV2_Mat");
-                lamp.transform.rotation = Quaternion.LookRotation((aim != null ? aim.position : benchTop.position) - bulb.position, Vector3.up);
+                lamp = bulb.GetComponentInChildren<Light>() ??
+                    CreateLamp(bulb, Find(bench.transform, "BV2_Mat")?.position ?? benchTop.position, 2f);
             }
             foreach (var prop in bench.GetComponentsInChildren<RepairBenchProp>(true))
             {
@@ -224,8 +288,19 @@ namespace BorderRepair.RepairProps
                     if (Vector3.Dot(probe, front) < 0) prop.Configure(RepairBenchPropKind.Door, prop.Label, null, 0, 100);
                 }
                 prop.Initialize(front, prop.Kind == RepairBenchPropKind.Lamp ? lamp : null);
+                if (prop.CradledLoupe) prop.SetLensFloor(ServiceMatBounds.max.y);
                 props.Add(prop);
             }
+        }
+
+        static Light CreateLamp(Transform bulb, Vector3 target, float intensity)
+        {
+            var light = new GameObject("BV2_LampLight").AddComponent<Light>();
+            light.transform.SetParent(bulb, false);
+            light.type = LightType.Spot; light.color = new Color(1f, .8f, .55f); light.intensity = intensity; light.range = 2.2f;
+            light.spotAngle = 80; light.innerSpotAngle = 35; light.shadows = LightShadows.Hard; light.shadowStrength = .55f;
+            light.transform.rotation = Quaternion.LookRotation(target - bulb.position, Vector3.up);
+            return light;
         }
 
         /// <summary>The tester's slack leads (null when the bench model has no separate probes).</summary>
@@ -238,7 +313,8 @@ namespace BorderRepair.RepairProps
             var renderer = meter != null ? meter.GetComponentInChildren<Renderer>() : null;
             if (meter == null || tray == null || renderer == null || Find(bench.transform, "BV2_Tool_Meter_ProbeRed") == null) return;
             Leads = bench.AddComponent<RepairBenchLeads>();
-            Leads.Initialize(meter, bench.transform, benchTop.position.y, tray.GetComponent<Renderer>().bounds, renderer.sharedMaterial);
+            Leads.Initialize(meter, bench.transform, Find(bench.transform, "Ref_BenchTopOrigin").position.y,
+                tray.GetComponent<Renderer>().bounds, renderer.sharedMaterial);
             if (Leads.Count == 0) { Destroy(Leads); Leads = null; }
         }
 
@@ -255,17 +331,9 @@ namespace BorderRepair.RepairProps
             fixtureLedLink = Find(bench.transform, "BV2_Fixture_LedLink")?.GetComponent<Renderer>();
         }
 
-        void SetupCrt(Vector3 front)
+        void SetupCrt(Vector3 front, Transform screen, bool refit)
         {
-            var screen = Find(bench.transform, "BV2_Crt_Screen");
             if (screen == null) return;
-            bool refit = gameObject.scene.path == PlayableClinicPath;
-            if (refit)
-            {
-                var mount = new GameObject("B1 wall-side parts terminal");
-                mount.transform.SetParent(bench.transform, false);
-                screen = mount.AddComponent<B1PartsDisplay>().Fit(bench.transform, screen, front);
-            }
             // The bench computer is where parts are ordered: a click on its screen opens the parts shop.
             if (screen.GetComponent<RepairBenchProp>() == null)
             {
@@ -432,7 +500,7 @@ namespace BorderRepair.RepairProps
             bool busy = bridge.Gesture != null && bridge.Gesture.Busy;
             if (overUi || busy || camera == null || !camera.pixelRect.Contains(pointer)) return;
             Hold(held, camera, camera.ScreenPointToRay(pointer), station.Inspector.CurrentItem != null ? station.Inspector.CurrentItem.transform : null,
-                benchTop.position.y);
+                ServiceMatBounds.max.y);
         }
 
         /// <summary>Puts <paramref name="tool"/>'s working end where <paramref name="ray"/> meets the work. Nothing of the

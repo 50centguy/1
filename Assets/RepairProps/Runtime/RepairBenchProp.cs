@@ -65,6 +65,8 @@ namespace BorderRepair.RepairProps
             lensFloor = floorY;
         }
 
+        internal void SetLensFloor(float floorY) => lensFloor = floorY;
+
         internal void HoldLens(Vector3 center, Quaternion rotation)
         {
             lensRotation = rotation;
