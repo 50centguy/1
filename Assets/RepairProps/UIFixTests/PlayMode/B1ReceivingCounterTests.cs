@@ -80,6 +80,21 @@ namespace BorderRepair.RepairProps.UI.Tests
         public IEnumerator EntryAndCloserGameViews()
         {
             yield return Open(true);
+            var hanging = counter.transform.Find("Hanging intake props");
+            Assert.IsNotNull(hanging, "the runtime counter should use the populated intake prefab");
+            foreach (string id in new[] { "07-esd-pouch", "09-parts-shelf" })
+            {
+                var part = hanging.Find(id);
+                Assert.IsNotNull(part, id);
+                var mesh = part.GetComponent<MeshFilter>().sharedMesh;
+                var renderer = part.GetComponent<MeshRenderer>();
+                Assert.IsTrue(renderer.enabled && !renderer.forceRenderingOff && part.gameObject.activeInHierarchy, id);
+                Assert.That(mesh.GetIndexCount(0) / 3, Is.InRange(1u, 2000u), id);
+                Assert.AreEqual(1, renderer.sharedMaterials.Length, id);
+                var texture = renderer.sharedMaterial.mainTexture;
+                Assert.IsNotNull(texture, id);
+                Assert.That(Mathf.Max(texture.width, texture.height), Is.LessThanOrEqualTo(512), id);
+            }
             var output = Path.Combine(Environment.GetEnvironmentVariable("EXTERIOR_OUT") ?? Path.GetFullPath("Temp"), "B1Receiving");
             using var view = new UiTestGameView();
             view.Set(1280, 720);

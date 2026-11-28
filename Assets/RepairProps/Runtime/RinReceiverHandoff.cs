@@ -15,6 +15,7 @@ namespace BorderRepair.RepairProps
         ClinicNpc npc;
         RightArm arm;
         Transform item;
+        GameObject settledReceiver;
         Renderer[] surfaces;
         Vector3 shellCenter, initialPosition;
         float halfWidth, frontDepth, elapsed, release;
@@ -35,7 +36,18 @@ namespace BorderRepair.RepairProps
             {
                 release = Mathf.MoveTowards(release, 1f, Time.deltaTime / .48f);
                 arm.Retract(release);
-                if (release >= 1f) Destroy(this);
+                if (release >= 1f)
+                {
+                    // An early pickup may already have sent Rin to the waiting bench.
+                    if (settledReceiver != null && clinic.PendingReceiveItem == settledReceiver &&
+                        !npc.Walking && gameObject.scene.path == Berth04Playable.PlayableClinicScene)
+                    {
+                        var aside = ClinicLayout.D(ClinicLayout.Station.Counter, new Vector3(-.10f, 0f, .76f));
+                        var facePlayer = ClinicLayout.D(ClinicLayout.Station.Counter, new Vector3(-.30f, 0f, -1f));
+                        npc.WalkTo(new[] { transform.position + aside }, facePlayer);
+                    }
+                    Destroy(this);
+                }
                 return;
             }
             if (!clinic.Initialized) return;
@@ -60,6 +72,7 @@ namespace BorderRepair.RepairProps
                 var repairCase = clinic.Station.Session.CurrentCase;
                 RinCounterGreeting.Play(npc, repairCase?.customerStatement, item);
                 // The tray now owns the resting pose. Leave it there while the right hand withdraws.
+                settledReceiver = item.gameObject;
                 item = null;
                 EndOffer();
             }

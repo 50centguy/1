@@ -10,6 +10,7 @@ namespace BorderRepair.RepairProps
     {
         [SerializeField] TextMesh intake, progress, bar;
         readonly List<Renderer> hidden = new List<Renderer>();
+        readonly List<Renderer> covered = new List<Renderer>();
         UnifiedClinicDirector clinic;
         RectTransform staffScreen;
         Vector3 previousScreenPosition;
@@ -51,6 +52,21 @@ namespace BorderRepair.RepairProps
             foreach (var name in new[] { "ZC_Corner", "ZC_Terminal", "ZC_Terminal_Glass", "ZC_Desk", "ZC_Keyboard",
                 "ZC_CashBox", "ZC_Fan", "ZC_Printer", "ZC_StatusPods", "ZC_TagStrings" })
                 HideVisuals(counter.Find(name));
+
+            if (transform.Find("Tripo V17"))
+            {
+                foreach (var name in new[] { "ZC_Counter", "ZC_CounterTop", "ZC_Tray_In" })
+                {
+                    var oldPart = counter.Find(name);
+                    if (!oldPart) continue;
+                    foreach (var renderer in oldPart.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (renderer.forceRenderingOff) continue;
+                        renderer.forceRenderingOff = true;
+                        covered.Add(renderer);
+                    }
+                }
+            }
 
             // The opaque upper cabinet separates the staff terminal from the customer readout.
             staffScreen = zones.TerminalScreen;
@@ -156,6 +172,7 @@ namespace BorderRepair.RepairProps
         {
             SceneManager.sceneLoaded -= OnDistrictLoaded;
             foreach (var renderer in hidden) if (renderer) renderer.enabled = true;
+            foreach (var renderer in covered) if (renderer) renderer.forceRenderingOff = false;
             if (staffScreen) staffScreen.SetPositionAndRotation(previousScreenPosition, previousScreenRotation);
         }
     }
