@@ -20,27 +20,18 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectPath = $PSScriptRoot
 
-# --- Unity 路径解析 (读项目已保存的编辑器路径, 找不到再回落到默认) ---
-$unity = $null
-$candidates = @(
-    'C:\Program Files\Unity\Hub\Editor\6000.0.84f1\Editor\Unity.exe',
-    'C:\Program Files\Unity\Hub\Editor\2022.3.62f1\Editor\Unity.exe'
-)
-foreach ($c in $candidates) {
-    if (Test-Path $c) { $unity = $c; break }
+# Use the exact Unity version saved by the project to avoid upgrading it in a test run.
+$versionFile = Join-Path $projectPath 'ProjectSettings/ProjectVersion.txt'
+$version = Select-String -LiteralPath $versionFile -Pattern '^m_EditorVersion: (.+)$'
+if (-not $version) { throw "Missing editor version in $versionFile" }
+$unity = Join-Path ${env:ProgramFiles} ("Unity/Hub/Editor/{0}/Editor/Unity.exe" -f $version.Matches[0].Groups[1].Value.Trim())
+if (-not (Test-Path -LiteralPath $unity -PathType Leaf)) { throw "Required project editor missing: $unity" }
+$lock = Join-Path $projectPath 'Temp/UnityLockfile'
+if (Test-Path -LiteralPath $lock) {
+    # A crashed editor can leave an unlocked file behind.
+    try { [System.IO.File]::Open($lock, 'Open', 'Read', 'None').Dispose() }
+    catch [System.IO.IOException] { throw "Project is in use: $projectPath" }
 }
-if (-not $unity) {
-    $hubRoot = 'C:\Program Files\Unity\Hub\Editor'
-    if (Test-Path $hubRoot) {
-        $found = Get-ChildItem $hubRoot -Directory -ErrorAction SilentlyContinue |
-                 Sort-Object Name -Descending |
-                 ForEach-Object { Join-Path $_.FullName 'Editor\Unity.exe' } |
-                 Where-Object { Test-Path $_ } |
-                 Select-Object -First 1
-        if ($found) { $unity = $found }
-    }
-}
-if (-not $unity) { throw 'Unity.exe not found under Unity Hub.' }
 
 if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
 

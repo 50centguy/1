@@ -182,27 +182,36 @@
 ## 测试
 
 - **只跑 `^BorderRepair\.RepairProps`**（不要测没在用的项目）；范围内可以再缩小。
-- 命令（PowerShell 脚本，Bash 里调用）：
+- 从当前工程根目录运行版本库内的测试脚本。将每轮的日志、结果 XML 和采图分别保存到 D 盘。例如在 PowerShell 中执行
+
+  ```powershell
+  $out = "D:/uetounity/Validation/B1-$(Get-Date -Format yyyyMMdd-HHmmss)"
+  New-Item -ItemType Directory -Force $out | Out-Null
+  $env:EXTERIOR_OUT = $out
+  $env:BORDER_REPAIR_CYBER_SHOTS = $out
+  $env:NIGHTSHIFT_OUT = $out
+  .\run-tests.ps1 -Platform EditMode -Filter '^BorderRepair\.RepairProps' -LogDir $out
+  .\run-tests.ps1 -Platform PlayMode -Filter 'ReceiverBoothRoundTrip;BedsideLightingScanHudAndReplacementRetest;ReloadThenCarryThroughStaffGateAndUpdateProgress' -LogDir $out
   ```
-  powershell -ExecutionPolicy Bypass -File "C:/Users/Administrator/Documents/Codex/2026-09-29/border-repair-station-art/work/cyber-ui-bench-ps2-2026-10-20/Run-UnityUI.ps1" -Label <不重复的名字> -Platform PlayMode -Filter '^BorderRepair\.RepairProps' -Shots
-  ```
-  `-Platform` 换 `EditMode` 跑编辑器测试；`-Shots` 出截图。结果在同目录 `Runs/<名字>/`（`cyber/*.png`、`unity_<名字>.log`、`<名字>_results.xml`）。
-- **每次跑完恢复副作用文件**：
-  ```
-  git restore Docs ProjectSettings Assets/BorderRepair/Art/UnifiedClinic/RetroLook Assets/XR ArtSource/Unit07TrayVariant ArtSource/WorkbenchArea
-  ```
-- 基线（2026-11-16）：PlayMode 72/72，EditMode 132/132。
+
+- 测试前后检查 `git status`。对 Unity 重写的序列化文件与测试前内容逐个比对，共享工作区已有的修改由对应窗口回交。
+- 旧基线（2026-11-16）为 Play Mode 72 项、Edit Mode 132 项。按实际运行的筛选条件和 XML 统计本轮结果。
 
 ---
 
 ## 分支约定
 
-| 分支 | 说明 |
+| 分支或分组 | 用途 |
 |---|---|
-| `main` | 主线：最新可玩版本。2026-11-19 从 `feat/visor-eye-path` 快进更新；以后开发线稳定一段就快进一次（需用户确认） |
-| `feat/visor-eye-path` | **当前开发线**（worktree `D:/uetounity/UnityProjects/BorderRepairStation_repairprops`） |
-| `integ/repair-props-20261017` | 之前的开发线 |
-| `backup/repair-props-wip-20261031` | 2026-10-31 的手术台开发 WIP 快照 |
+| `feat/visor-eye-path` | 当前唯一开发工程 `D:/uetounity/UnityProjects/BorderRepairStation_repairprops`。接收、维修、喷绘、手术的当期交付在此整合 |
+| `main` | 2026-11-19 的可玩基线，后续发布快进需用户确认 |
+| `integ/repair-props-20261017`、`feat/tutorial-compact-ui`、`feat/tool-in-hand`、`feat/dialogue-editor`、`refactor/structure-20261112` | 已并入当前开发线，保留为历史节点 |
+| `art/unified-clinic-20261008` | 虽然提交图分叉，该分支相对于共同祖先所改的 66 个路径在开发线上内容一致 |
+| `archive/*`、`backup/*`、`docs/*` | 历史快照与文档。其中部分分支有独有文件，可按单个资产或文档追溯 |
+| `integ/unit07-*`、`art/unit07-*`、`feat/first-person-move` | 早期 UNIT 07 与行走原型。有的已经并入，有的仍含专用演示场景、动画或独有测试，须按用途取用 |
+| `robot-v4-import` | 独立机器人工作树 `D:/uetounity/UnityProjects/BorderRepairStation` |
+
+每轮整合先 `git fetch origin`、`git worktree list`，再用 `git branch --merged HEAD` 和 `git branch --no-merged HEAD` 核对包含关系。对仍有独立提交的分支，比较共同祖先以来改动的实际文件。临时隔离用 D 盘工作树。多窗口按区域交回文件和测试证据，再由主窗口统一运行编辑器、检查资源的 .meta 和 LFS 对象、提交。
 
 提交信息末尾加：
 
