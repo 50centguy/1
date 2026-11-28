@@ -46,8 +46,11 @@ namespace BorderRepair.RepairProps
         public const int LinkPasses = 3;
         const float GripSample = .82f, RelaxSeconds = 1.4f;
         float relaxUntil;
+        MoritaSwapProcedure assembly;
+        internal MoritaSwapProcedure Assembly => assembly;
+        internal MoritaSwapProcedure Swap => Get("scanned")==1 ? assembly : null;
         public bool B1Calibration { get; private set; }
-        public bool SamplingLink => B1Calibration && Manual && running.id == "test.link";
+        public bool SamplingLink => B1Calibration && Swap == null && Manual && running.id == "test.link";
         public bool GripStable => SamplingLink && links.Count == 1 && manualProgress >= GripSample;
         public bool ReturningToZero => B1Calibration && links.Count == 2 && Time.time < relaxUntil;
         public string LinkGuide => links.Count == 0 ? "探针对准神经接头，按住左键读取指令回波" :
@@ -287,6 +290,18 @@ namespace BorderRepair.RepairProps
             Switch("arms.deploy", "展开机械臂", "arms", 1); Switch("arms.park", "收回机械臂", "arms", 0);
             Switch("tray.out", "摆出器械托盘", "tray", 1); Switch("tray.in", "收回器械托盘", "tray", 0);
             Switch("straps.close", "扣上全部束带", "straps", 1);
+            if (B1Calibration)
+            {
+                commands.RemoveAll(c => !c.table && c.id != "scan");
+                string prior = "scanned";
+                foreach (var step in MoritaSwapProcedure.Steps)
+                {
+                    var c = Add(step.id, step.label, step.part, step.tool, Mathf.Clamp((step.end-step.start)/10f, 1.15f, 2.3f));
+                    c.requires.Add((prior, 1)); c.requires.Add((step.id, 0));
+                    c.effects.Add((step.id, 1)); c.tray = true;
+                    prior = step.id;
+                }
+            }
         }
 
         // ------------------------------------------------------------------------------------------------ state
@@ -309,6 +324,7 @@ namespace BorderRepair.RepairProps
             get
             {
                 if (Get("linked") == 1) return 6;
+                if (Swap != null) { int i = Swap.Stage; return i < 5 ? 1 : i < 8 ? 2 : i < 9 ? 3 : i < 12 ? 4 : 5; }
                 if (Get("scanned") == 0) return 0;
                 int arm = Get("arm");
                 if (arm == 1) return Get("battery") == 1 && Get("neural") == 1 ? 2 : 1;
@@ -665,7 +681,28 @@ namespace BorderRepair.RepairProps
             string result = c.done;
             switch (c.id)
             {
-                case "scan": if (newArm == null) newArm = SpareOnTray(); break;
+                case "scan":
+                    if (newArm == null) newArm = SpareOnTray();
+                    if (B1Calibration)
+                    {
+                        assembly.UpdateParts(true);
+                        Gantry?.Drive(null, Vector3.zero);
+                    }
+                    break;
+                case "swap.screw1": state["out.CoverScrew_01"] = 1; break;
+                case "swap.screw2": state["out.CoverScrew_02"] = 1; break;
+                case "swap.cover": state["cover"] = 1; break;
+                case "swap.isolate": state["battery"] = 1; break;
+                case "swap.disconnect": state["neural"] = 1; break;
+                case "swap.remove":
+                    oldArm = Patient.DetachCyberArm();
+                    Place(oldArm, TraySlot(-1), TrayRotation()); state["arm"] = 0; break;
+                case "swap.fit": Patient.FitCyberArm(newArm); state["arm"] = 2; break;
+                case "swap.connect": state["neural"] = 0; break;
+                case "swap.grip":
+                    state["linked"] = 1; state["done"] = 1;
+                    SurgeryCloseupRuntime.Current?.SelectTool(null);
+                    result = "黑色二手臂握持稳定。可以解开束带。"; break;
                 case "forearm.remove": Place(oldArm, TraySlot(-1), TrayRotation()); break;
                 case "forearm.fit": Patient.FitCyberArm(newArm); break;
                 case "test.link":
@@ -703,6 +740,7 @@ namespace BorderRepair.RepairProps
         /// <summary>The transform whose renderers show a target (the whole arm: everything on the forearm bone).</summary>
         public Transform TargetTransform(string id)
         {
+            if(assembly!=null && assembly.Mounted)return assembly.VisiblePart(id);
             if (id == Whole) return Patient != null ? Patient.BoneTransform(SurgeryPatientRuntime.Bone.RightLowerArm) : null;
             var part = Part(id);
             return part != null ? part.transform : null;
@@ -887,6 +925,8 @@ namespace BorderRepair.RepairProps
         /// <summary>World centre of what a target shows (the forearm's middle for the whole arm).</summary>
         public Vector3 TargetPoint(string id)
         {
+            if (Swap != null && Swap.Mounted && id == Swap.CurrentPart) return Swap.Aim;
+            if(assembly!=null && assembly.Mounted && (id==Whole || id=="ServiceCover" || id.StartsWith("CoverScrew_")))return assembly.ScanTarget(id);
             var bone = Patient != null ? Patient.BoneTransform(SurgeryPatientRuntime.Bone.RightLowerArm) : null;
             if (id == Whole) return bone != null ? bone.TransformPoint(new Vector3(0, -.14f, .03f)) : Vector3.zero;
             var part = Part(id);
@@ -945,6 +985,7 @@ namespace BorderRepair.RepairProps
         void OnPatientPhase(SurgeryPatientRuntime.Phase phase)
         {
             if (phase != SurgeryPatientRuntime.Phase.WalkIn) return;
+            if (assembly != null) { Destroy(assembly); assembly = null; }
             if (running != null && running.tool != null && Gantry != null) Gantry.Work(running.tool, false);
             StopSuction();
             running = null; started = false; LastResult = null; LastMessage = null;
@@ -954,6 +995,7 @@ namespace BorderRepair.RepairProps
             if (oldArm != null && oldArm != Patient.CyberArm) Destroy(oldArm.gameObject);
             if (newArm != null && newArm != Patient.CyberArm) Destroy(newArm.gameObject);
             oldArm = Patient.CyberArm; newArm = null;
+            if (B1Calibration) { assembly = gameObject.AddComponent<MoritaSwapProcedure>(); assembly.Mount(this); }
             Apply();
             Changed?.Invoke();
         }

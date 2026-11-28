@@ -24,6 +24,21 @@ namespace BorderRepair.RepairProps.UI.Tests
         CursorLockMode priorLock;
         Keyboard keyboard, priorKeyboard;
         float priorScale;
+        Mouse mouse, priorMouse; bool nativeMouseEnabled;
+        int priorCaptureRate;
+        bool injectPointer,heldPointer;
+        Vector2 desiredPointer;
+        void SendPointer()
+        {
+            if(!injectPointer || (InputState.currentUpdateType & InputUpdateType.Dynamic)==0)return;
+            mouse.MakeCurrent();InputSystem.QueueStateEvent(mouse,new MouseState{position=desiredPointer}.WithButton(MouseButton.Left,heldPointer));
+        }
+        MoritaGameCapture movie;
+        void MouseAt(Vector2 point, bool pressed)
+        {
+            desiredPointer=point;heldPointer=pressed;
+            InputSystem.QueueStateEvent(mouse, new MouseState { position = point }.WithButton(MouseButton.Left, pressed));
+        }
         SurgeryCloseupRuntime closeup;
         SurgeryProcedureRuntime op;
 
@@ -36,6 +51,10 @@ namespace BorderRepair.RepairProps.UI.Tests
             priorAutoHide = RepairPropWorkspaceLayout.AutoHide;
             priorCompact = RepairPropWorkspaceLayout.Compact;
             priorScale = Time.timeScale;
+            priorCaptureRate=Time.captureFramerate;
+            priorMouse=Mouse.current; nativeMouseEnabled=priorMouse!=null && priorMouse.enabled;
+            // Disable native mouse only while driving the close-up capture.
+            mouse=InputSystem.AddDevice<Mouse>();
             priorCursor = Cursor.visible;
             priorLock = Cursor.lockState;
             priorKeyboard = Keyboard.current;
@@ -62,6 +81,12 @@ namespace BorderRepair.RepairProps.UI.Tests
         public IEnumerator TearDown()
         {
             if (closeup != null) { closeup.Unscript(); closeup.Close(); }
+            InputSystem.onBeforeUpdate-=SendPointer;
+            movie?.Dispose();
+            Time.captureFramerate=priorCaptureRate;
+            if(mouse!=null)InputSystem.RemoveDevice(mouse);
+            if(nativeMouseEnabled && priorMouse.added)InputSystem.EnableDevice(priorMouse);
+            if(priorMouse!=null && priorMouse.added)priorMouse.MakeCurrent();
             gameView?.Dispose();
             if (keyboard != null) InputSystem.RemoveDevice(keyboard);
             if (priorKeyboard != null && priorKeyboard.added) priorKeyboard.MakeCurrent();
@@ -83,7 +108,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             if (Directory.Exists(save)) Directory.Delete(save, true);
         }
 
-        [UnityTest, Timeout(240000)]
+        [UnityTest, Timeout(600000)]
         public IEnumerator BedsideLightingScanHudAndReplacementRetest()
         {
             var entry = Berth04Playable.Current;
@@ -100,9 +125,49 @@ namespace BorderRepair.RepairProps.UI.Tests
             yield return Shot("01-bay");
             Assert.That(patient.Begin(), Is.True);
             yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.WaitClear, "Morita at bedside");
+            var hips=patient.BoneTransform(SurgeryPatientRuntime.Bone.Hips);
+            var chestAim=patient.BoneTransform(SurgeryPatientRuntime.Bone.Chest).position;
+            bool framed=false;
+            foreach(float radius in new[]{1.65f,1.4f,1.16f})
+            {
+                foreach(float yaw in new[]{-30f,30f,-65f,65f,-95f,95f,135f,-135f,180f})
+                {
+                    var stationPoint=chestAim+Quaternion.AngleAxis(yaw,Vector3.up)*hips.forward*radius;
+                    walker.PlaceAt(new Vector3(stationPoint.x,table.Floor.y+.05f,stationPoint.z),0);
+                    walker.LookAt(hips.position+Vector3.up*.05f);
+                    yield return null;
+                    var eyePos=entry.Join.Eye.transform.position;
+                    bool Clear(Vector3 at)
+                    {
+                        var diff=at-eyePos;
+                        return !Physics.RaycastAll(eyePos,diff.normalized,diff.magnitude,~0,QueryTriggerInteraction.Ignore)
+                            .Any(h=>!h.transform.IsChildOf(patient.Patient.transform) && !h.transform.IsChildOf(walker.transform));
+                    }
+                    if(!Clear(chestAim)||!Clear(hips.position))continue;
+                    // Exclude an eye behind a wall whose collider has a one-sided inner face.
+                    var towardEye=eyePos-chestAim;
+                    if(Physics.RaycastAll(chestAim,towardEye.normalized,towardEye.magnitude,~0,QueryTriggerInteraction.Ignore)
+                        .Any(h=>!h.transform.IsChildOf(patient.Patient.transform) && !h.transform.IsChildOf(walker.transform)))continue;
+                    framed=true;break;
+                }
+                if(framed)break;
+            }
+            yield return Shot("01a-original-standing");
+            var originalSkin=patient.Patient.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r=>r.name=="Morita_Body");
+            var native=Resources.Load<GameObject>("Morita/MoritaPatient").GetComponentsInChildren<SkinnedMeshRenderer>().Single(r=>r.name=="Morita_Body").sharedMesh;
+            Assert.That(originalSkin.sharedMesh,Is.SameAs(Resources.Load<Mesh>("MoritaSwap/MoritaBodySocket")));
+            Assert.That(originalSkin.sharedMesh.vertexCount,Is.EqualTo(native.vertexCount));
+            Assert.That(originalSkin.sharedMesh.bindposes,Is.EqualTo(native.bindposes));
             var straps = table.Controls.Where(c => c.Kind == SurgeryControlKind.Strap).ToList();
             Assert.That(straps.Count, Is.EqualTo(3));
             foreach (var strap in straps) table.Activate(strap);
+            yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.LieBack, "Morita lowering onto table");
+            var joint=patient.BoneTransform(SurgeryPatientRuntime.Bone.RightUpperArm);
+            var station=joint.position-table.Right*.64f-table.HeadDir*.25f;
+            walker.PlaceAt(new Vector3(station.x,table.Floor.y+.05f,station.z),0);
+            yield return new WaitForSeconds(.72f);
+            walker.LookAt(joint.position);
+            yield return Shot("01b-lying-transition");
             yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.AwaitStraps, "Morita on table");
             foreach (var strap in straps) table.Activate(strap);
             yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.Secured, "Morita secured");
@@ -138,6 +203,24 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(projectedFace.y, Is.InRange(.4f, .6f));
             yield return Shot("02-morita-bedside");
 
+            var upper=patient.BoneTransform(SurgeryPatientRuntime.Bone.RightUpperArm);
+            Assert.That(upper.Find("RightUpperArm_Mesh").gameObject.activeSelf,Is.False);
+            Assert.That(upper.parent.Find("Morita • fixed chest socket/Chest | fixed shoulder socket"),Is.Not.Null);
+            var elbow=patient.BoneTransform(SurgeryPatientRuntime.Bone.RightLowerArm);
+            var centre=elbow.position + elbow.TransformDirection(Vector3.down)*.035f;
+            var photoFeet=centre-table.Right*.72f-table.HeadDir*.22f;
+            walker.PlaceAt(new Vector3(photoFeet.x,table.Floor.y+.05f,photoFeet.z),0);
+            walker.LookAt(centre);
+            yield return Shot("02b-shoulder-to-hand");
+            var nearShoulder=upper.position-table.HeadDir*.09f-table.Right*.40f;
+            walker.PlaceAt(new Vector3(nearShoulder.x,table.Floor.y+.05f,nearShoulder.z),0);
+            walker.LookAt(Vector3.Lerp(upper.position,elbow.position,.24f));
+            yield return Shot("02c-tailored-shoulder");
+            var chest=patient.BoneTransform(SurgeryPatientRuntime.Bone.Chest).position;
+            var bodyFeet=chest-table.Right*1.24f+table.HeadDir*.06f;
+            walker.PlaceAt(new Vector3(bodyFeet.x,table.Floor.y+.05f,bodyFeet.z),0);
+            walker.LookAt(chest-table.HeadDir*.21f);
+            yield return Shot("02d-secured-body");
             var site = patient.Site.GetComponent<SurgeryTableControl>();
             var siteAt = site.transform.position;
             foreach (var offset in new[] { -table.Right * .78f, -table.Right * .65f - table.HeadDir * .22f,
@@ -153,12 +236,15 @@ namespace BorderRepair.RepairProps.UI.Tests
             var step = tutorial.StepId;
             Assert.That(calls.Begin("rent-n1", true), Is.True);
             yield return Shot("03-bedside-prompt-and-call");
+            // Set up the linked station through its normal bedside target. Recording starts
+            // after diagnosis; every mechanical action below uses keyboard and mouse input.
             table.Activate(site);
             Assert.That(closeup.Active, Is.True);
             closeup.Snap();
             yield return Until(() => !calls.Card.gameObject.activeInHierarchy && !tutorial.Card.gameObject.activeInHierarchy,
                 "surgery has exclusive use of the HUD");
             Assert.That(tutorial.Running && calls.Ringing, Is.True);
+            yield return null; yield return null; keyboard.MakeCurrent();
             bool trayBefore = table.TrayOut;
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.T));
             yield return Until(() => table.TrayOut != trayBefore, "T reaches surgery tray");
@@ -182,7 +268,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(Quaternion.Angle(rotation, pose.rotation), Is.LessThan(.05f));
             yield return Shot("05-lamp-on");
 
-            string[] targets = { "ServiceCover", "CoverScrew_01", "ClampBolt_02", "ClampTape" };
+            string[] targets = { "ServiceCover", "CoverScrew_01", "CoverScrew_02" };
             string Pick(string id) => closeup.Pick(closeup.View.WorldToScreenPoint(op.TargetPoint(id)));
             foreach (string id in targets) Assert.That(Pick(id), Is.EqualTo(id));
             closeup.Panel.ArmButton("Scanner").onClick.Invoke();
@@ -215,68 +301,76 @@ namespace BorderRepair.RepairProps.UI.Tests
                     yield return null;
                     yield return null;
                 }
-            Point(middle, false);
-            Assert.That(op.Next()?.id, Is.EqualTo("remove.CoverScrew_01"));
+            closeup.Unscript();
+            if(nativeMouseEnabled)InputSystem.DisableDevice(priorMouse);
+            mouse.MakeCurrent();injectPointer=true;InputSystem.onBeforeUpdate+=SendPointer;
+            yield return Until(()=>op.Did("scan"),"scan complete");
+            Assert.That(op.Next()?.id,Is.EqualTo("tray.out"));
             yield return Shot("07-scan-complete");
-            Assert.That(calls.Ringing, Is.True, "ring timer froze during surgery");
-
-            // Use the existing timed command path for disassembly and fitting. The three
-            // calibration passes below go through the linked probe and its pointer input.
-            closeup.SelectTool(null);
-            for (int i = 0; i < 32 && op.Next()?.id != "test.link"; ++i)
+            var root=patient.BoneTransform(SurgeryPatientRuntime.Bone.RightLowerArm).Find("Morita v15 • service mechanism");
+            Assert.That(root,Is.Not.Null);
+            var pin=root.Find("Elbow drive spindle - withdraw outboard");
+            var socket=root.Find("Inner spindle locking screw");
+            var neutralPin=pin.localPosition;
+            var steps=new[]{"screw1","screw2","cover","isolate","disconnect","unlock","withdraw","remove","fit","insert","lock","connect","offer","grip"};
+            Assert.That(op.Why(op.Find("swap.withdraw")), Is.Not.Null);
+            Time.captureFramerate=15;
+            string moviePath=Environment.GetEnvironmentVariable("MORITA_GAME_MOVIE");
+            if(!string.IsNullOrEmpty(moviePath))movie=new MoritaGameCapture(moviePath,root);
+            IEnumerator Tick()
             {
-                var next = op.Next();
-                Assert.That(next, Is.Not.Null);
-                Assert.That(closeup.RunFromPanel(next.id), Is.True, next.id);
-                if (op.Running) op.FastForward();
-                yield return Until(() => !op.Running, next.id);
+                yield return null;
+                movie?.Frame(op.RunningCommand?.id ?? op.Next()?.id ?? "done",op.Progress);
             }
-            Assert.That(op.Next()?.id, Is.EqualTo("test.link"));
-            Assert.That(patient.CyberArm, Is.SameAs(op.NewArm));
-            closeup.SelectTool("Probe");
-            var plug = op.TargetPoint("NeuralPlug");
-            var aim = plug;
-            for (int n = 0; n < 6; n++)
+            for(int i=0;i<steps.Length;i++)
             {
-                Point(aim, false);
-                yield return Until(() => closeup.ArmReady, "probe ready");
-                yield return new WaitForSeconds(.65f);
-                var miss = Vector3.ProjectOnPlane(plug - closeup.Tip, Vector3.up);
-                if (miss.magnitude < SurgeryCloseupRuntime.ProbeTolerance * .6f) break;
-                aim += miss;
+                string id="swap."+steps[i];
+                if(op.Next()?.id=="tray.out")
+                {
+                    InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.T));
+                    yield return Tick();yield return Tick();
+                    InputSystem.QueueStateEvent(keyboard,new KeyboardState());
+                    for(int j=0;j<12;j++)yield return Tick();
+                    Assert.That(table.TrayOut,Is.True);
+                }
+                Assert.That(op.Next()?.id,Is.EqualTo(id));
+                var command=op.Find(id);
+                var key=(Key)((int)Key.Digit1+Array.IndexOf(SurgeryProcedureRuntime.ToolOrder,command.tool));
+                InputSystem.QueueStateEvent(keyboard,new KeyboardState(key));yield return Tick();
+                InputSystem.QueueStateEvent(keyboard,new KeyboardState());yield return Tick();
+                Assert.That(closeup.Tool,Is.EqualTo(command.tool));
+                for(int j=0;j<40 && (j<10 || !closeup.ArmReady);j++)yield return Tick();
+                Vector2 Aim()=>closeup.View.WorldToScreenPoint(op.TargetPoint(command.target));
+                var p=Aim();
+                Assert.That(p.x,Is.InRange(20f,Screen.width-20f),id);
+                Assert.That(p.y,Is.InRange(20f,Screen.height-20f),id);
+                if(i==5)
+                {
+                    MouseAt(p,true);yield return Tick();yield return Tick();
+                    MouseAt(p,false);yield return Tick();yield return Tick();
+                    Assert.That(op.Did(id),Is.False,"early release cannot unlock");
+                    Assert.That(op.Why(op.Find("swap.remove")),Is.Not.Null);
+                }
+                MouseAt(Aim(),true);
+                for(int j=0;j<240 && !op.Did(id);j++)
+                {
+                    if(j>3 && !op.Manual && j%8==0){MouseAt(Aim(),false);yield return Tick();}
+                    MouseAt(Aim(),true); yield return Tick();
+                }
+                Assert.That(op.Did(id),Is.True,"actual held player input for "+id+" / "+op.LastMessage+" / "+closeup.DebugState+" input "+mouse.position.ReadValue()+" goal "+Aim()+" ready "+closeup.ArmReady+" overPanel "+closeup.Panel.ContainsScreenPoint(Aim()));
+                MouseAt(Aim(),false);yield return Tick();yield return Tick();
+                if(i==6) Assert.That(Vector3.Distance(pin.localPosition,neutralPin),Is.GreaterThan(.04f),"shaft clear before removal");
+                if(i==7) Assert.That(patient.CyberArm,Is.Null,"old module off body");
+                if(i==8) Assert.That(patient.CyberArm,Is.SameAs(op.NewArm));
+                if(i==9) Assert.That(Vector3.Distance(pin.localPosition,neutralPin),Is.LessThan(.001f),"shaft fully seated");
             }
-            Assert.That(closeup.Aligned, Is.True);
-            Point(aim, true);
-            yield return Until(() => op.SamplingLink, "first probe contact");
-            Point(aim, false);
-            yield return Until(() => !op.Manual, "early release aborts the reading");
-            Assert.That(op.LinkResults.Count, Is.Zero);
-            Point(aim, true);
-            yield return Until(() => op.LinkResults.Count == 1, "command echo");
-            Point(aim, false);
-            yield return null;
-            Point(aim, true);
-            yield return Until(() => op.SamplingLink, "grip contact");
-            Point(aim + table.Right * .09f, true);
-            yield return Until(() => !op.Manual, "slipping off the plug discards the grip reading");
-            Assert.That(op.LinkResults.Count, Is.EqualTo(1));
-            Point(aim, false);
-            yield return Until(() => closeup.Aligned, "probe back on plug");
-            Point(aim, true);
-            yield return Until(() => op.GripStable, "steady grip");
-            Assert.That(op.LinkResults.Count, Is.EqualTo(1), "stability alone does not record grip");
-            yield return Shot("08-steady-grip");
-            Assert.That(patient.RightHandCurl, Is.GreaterThan(.8f), "replacement hand visibly holds the grip");
-            Point(aim, false);
-            yield return Until(() => op.LinkResults.Count == 2 && op.ReturningToZero, "release records grip");
-            Assert.That(op.BeginManual("test.link"), Is.False, "cannot sample while opening the hand");
-            yield return Until(() => !op.ReturningToZero, "open hand returns to zero");
-            Assert.That(patient.RightHandCurl, Is.LessThan(.03f));
-            Point(aim, true);
-            yield return Until(() => op.Complete && op.LinkResults.Count == 3, "final zero verification");
-            Point(aim, false);
-            yield return Shot("09-retest-complete");
-            closeup.Close();
+            Assert.That(op.Complete && !op.Holding,Is.True);
+            for(int i=0;i<27;i++)yield return Tick();
+            movie?.Dispose();movie=null;
+            yield return Shot("09-grip-complete");
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.Escape));yield return null;
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState());yield return Until(()=>!closeup.Active,"Escape returns to patient");
+            Assert.That(patient.CyberArm,Is.SameAs(op.NewArm));
             yield return Until(() => tutorial.Card.gameObject.activeInHierarchy && calls.Card.gameObject.activeInHierarchy, "room HUD restored");
             Assert.That(tutorial.StepId, Is.EqualTo(step));
             Assert.That(calls.Ringing && calls.CallId == "rent-n1", Is.True);

@@ -219,6 +219,7 @@ namespace BorderRepair.RepairProps
             int links = Op.LinkResults.Count;
             linkLine.text = "神经链路联调：" + (Op.Get("linked") == 1 ? "通过（" + SurgeryProcedureRuntime.LinkPasses + "/" + SurgeryProcedureRuntime.LinkPasses + "）"
                 : links > 0 ? links + "/" + SurgeryProcedureRuntime.LinkPasses : "未测");
+            if (Op.Swap != null) linkLine.text = Op.Complete ? "握持检验：通过" : "握持检验：待测";
             linkLine.color = Op.Get("linked") == 1 ? Ok : links > 0 ? Info : Dim;
             string arm = owner.Tool == null ? "机械臂：收起（指针检查部件）"
                 : "机械臂：" + SurgeryProcedureRuntime.ToolName(owner.Tool) + (owner.Carrying != null ? " · 夹着" + SurgeryCyberArm.Label(owner.Selected)

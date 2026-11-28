@@ -265,7 +265,18 @@ namespace BorderRepair.RepairProps
             var p = new Pose { hips = Along(HipsAlong, 0, SurgeryTableV2Runtime.PadTop + LieLift), facing = Quaternion.LookRotation(Vector3.up, Table.HeadDir) };
             float back = Table.BackAngle, head = Table.HeadAngle - Table.BackAngle;
             p.Set(Bone.Spine, back * .45f).Set(Bone.Chest, back * .55f).Set(Bone.Neck, head);
-            return Arms(p, 0, -8, 9);
+            Arms(p, 0, -8, 9);
+            if(SurgeryProcedureRuntime.Current?.B1Calibration==true)
+            {
+                // Seat the pelvis at the back-pad hinge and support the fitted shoulder above its raised edge.
+                p.hips-=Table.HeadDir*.055f;
+                // Let the pelvis share the recline so the entire bend is not concentrated at the belt.
+                float pelvicTilt=Mathf.Clamp(back*.47f,0,18);
+                p.facing*=Quaternion.Euler(pelvicTilt,0,0);
+                p.Set(Bone.LeftUpperLeg,-pelvicTilt).Set(Bone.RightUpperLeg,-pelvicTilt);
+                p.Set(Bone.Spine,back*.45f+12f-pelvicTilt).Set(Bone.RightUpperArm,-15,0,18).Set(Bone.RightLowerArm,-21);
+            }
+            return p;
         }
 
         static Pose Arms(Pose p, float shoulderPitch, float elbow, float outward)

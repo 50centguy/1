@@ -250,6 +250,18 @@ namespace BorderRepair.RepairProps
             if (Patient == null || Op == null || Patient.PhaseNow != SurgeryPatientRuntime.Phase.Secured) { Close(); return; }
             if (global::BorderRepair.Controls.EscapeRouter.Pressed(global::BorderRepair.Controls.EscapeRouter.Layer.Closeup)) { Close(); return; }
             if (Time.frameCount == openedFrame) return;   // the click that opened the view is not a click in it
+            if (Op.Swap != null)
+            {
+                Keys();
+                Vector2 pointer = RepairInput.PointerPosition;
+                bool free = !RepairInput.PointerOverUI && !Panel.ContainsScreenPoint(pointer);
+                Aligned = Op.Swap.OnPoint(view, pointer);
+                Op.Swap.PlaceTip(Tool,Tool!=null && Gantry.Ready(Tool));
+                ArmReady = Tool != null && Gantry.Ready(Tool);
+                Op.Swap.Drive(view, pointer, RepairInput.LeftHeld, free && RepairInput.LeftPressed);
+                Working = Op.Manual;
+                return;
+            }
             if (RepairInput.ResetViewPressed) ResetView();
             Keys();
             bool overUi = RepairInput.PointerOverUI;
@@ -328,6 +340,7 @@ namespace BorderRepair.RepairProps
         public string Pick(Vector2 screen)
         {
             if (!Active || view == null) return null;
+            if(Op.Assembly!=null && Op.Assembly.Mounted)return Op.Assembly.RayHit(view.ScreenPointToRay(screen),out _,out var partName)?partName:null;
             Physics.SyncTransforms();
             SurgeryArmPart best = null;
             float nearest = float.MaxValue;
@@ -346,6 +359,7 @@ namespace BorderRepair.RepairProps
         Vector3 Surface(Vector2 screen)
         {
             var ray = view.ScreenPointToRay(screen);
+            if(Op.Assembly!=null && Op.Assembly.RayHit(ray,out var actual,out _))return actual;
             var rig = Gantry != null && Gantry.Gantry != null ? Gantry.Gantry.transform : null;
             float nearest = float.MaxValue, nearestPart = float.MaxValue;
             SurgeryArmPart part = null;
@@ -355,7 +369,7 @@ namespace BorderRepair.RepairProps
                 if (rig != null && t.IsChildOf(rig)) continue;
                 if (carried != null && t.IsChildOf(carried)) continue;
                 var owner = hit.collider.GetComponentInParent<SurgeryArmPart>();
-                if (owner != null) { if (hit.distance < nearestPart) { nearestPart = hit.distance; part = owner; } continue; }
+                if (owner != null) { if(Op.Assembly!=null)continue; if (hit.distance < nearestPart) { nearestPart = hit.distance; part = owner; } continue; }
                 if (hit.collider.isTrigger) continue;
                 if (hit.collider.GetComponentInParent<SurgeryTableControl>() != null) continue;   // the surgery site box
                 if (hit.distance < nearest) nearest = hit.distance;
@@ -637,13 +651,14 @@ namespace BorderRepair.RepairProps
             // Skinned-renderer bounds can enclose the whole animated rig.
             foreach (var r in arm.GetComponentsInChildren<MeshRenderer>())
             {
-                var b = r.bounds;
+                var b = Op.Assembly!=null?Op.Assembly.ScanBounds:r.bounds;
                 for (int i = 0; i < 8; i++)
                 {
                     var corner = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
                     float s = Vector3.Dot(Flat(corner - bone.position), axis);
                     scanMin = Mathf.Min(scanMin, s); scanMax = Mathf.Max(scanMax, s);
                 }
+                if(Op.Assembly!=null)break;
             }
             if (scanMax - scanMin < .05f) { scanMin = 0; scanMax = .4f; }
             // The very ends (the elbow cap, the fingertips) are not asked for.
@@ -822,6 +837,7 @@ namespace BorderRepair.RepairProps
         void LateUpdate()
         {
             if (!Active || view == null) return;
+            if (Op?.Swap != null) { Op.Swap.Frame(view); return; }
             float k = 1f - Mathf.Exp(-Smoothing * Time.unscaledDeltaTime), slow = 1f - Mathf.Exp(-3f * Time.unscaledDeltaTime);
             height = Mathf.Lerp(height, targetHeight, k); pan = Vector3.Lerp(pan, targetPan, k);
             Frame(out var frameTarget, out var framePull);
