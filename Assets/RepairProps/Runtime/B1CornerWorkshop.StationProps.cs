@@ -43,25 +43,28 @@ namespace BorderRepair.RepairProps
                 if (parent == null) t.position -= right * .32f;
             }
 
-            // The hand tools share a shallow rail behind the parking bay, within reach of the repair camera.
-            var dock = surface.center - front * .26f - right * .21f;
-            dock.y = surface.max.y + .012f;
+            // The hand tools lie side by side on a rail behind the parking bay, tips to the wall and handles toward the
+            // player, so from the repair camera each is a separate click. The tall solvent bottle stands at the end.
+            // B1_InteriorArt's tool rest points (B1BenchToolRestPoints) hold the same layout and win when loaded.
+            var back = surface.center - front * .32f - right * .21f;
+            back.y = surface.max.y + .012f;
             foreach (var tool in bench.GetComponentsInChildren<RepairBenchProp>(true))
             {
-                float row;
+                float across, turn;
                 switch (tool.name)
                 {
-                    case "BV2_Tool_Cleaner": row = -.014f; break;
-                    case "BV2_Tool_Spudger": row = .022f; break;
-                    case "BV2_Tool_Screwdriver": row = .049f; break;
-                    case "BV2_Tool_Scraper": row = -.048f; break;
-                    case "BV2_Tool_Solvent": row = -.085f; break;
+                    case "BV2_Tool_Screwdriver": across = -.135f; turn = 0; break;
+                    case "BV2_Tool_Spudger": across = -.085f; turn = 0; break;
+                    case "BV2_Tool_Cleaner": across = -.035f; turn = 0; break;
+                    case "BV2_Tool_Scraper": across = .012f; turn = -90; break;
+                    case "BV2_Tool_Solvent": across = .06f; turn = 90; break;
                     default: continue;
                 }
                 var toolMesh = tool.GetComponent<MeshRenderer>();
-                tool.transform.rotation = Quaternion.AngleAxis(90,Vector3.up) * tool.transform.rotation;
+                tool.transform.rotation = Quaternion.AngleAxis(turn,Vector3.up) * tool.transform.rotation;
                 var bounds = toolMesh.bounds;
-                tool.transform.position += dock - front * row - new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
+                float halfDeep = Mathf.Abs(front.x) * bounds.extents.x + Mathf.Abs(front.z) * bounds.extents.z;
+                tool.transform.position += back + right * across + front * halfDeep - new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
             }
             // Fold the articulated lamp lower, keeping the lamp switch, shade and light in the same rig.
             var lamp = System.Array.Find(bench.GetComponentsInChildren<MeshRenderer>(), r => r.name == "BV2_Lamp");
@@ -96,7 +99,7 @@ namespace BorderRepair.RepairProps
             Place(desk,"D20",new Vector3(-.235f,.242f,.34f),new Vector3(.196f,.025f,.126f),new Vector3(0,180,0));
             Place(desk,"D28",new Vector3(-.235f,.286f,.422f),new Vector3(.128f,.002f,.082f),new Vector3(-77f,0,0));
             Box(desk,"Tester and drawer plinth",-.32f,.016f,.40f,.72f,.034f,.144f,graphite);
-            Box(desk,"Hand tool rail",-.21f,.006f,.245f,.245f,.012f,.168f,graphite);
+            Box(desk,"Hand tool rail",-.245f,.006f,.212f,.25f,.012f,.234f,graphite);
             foreach (float x in new[]{-.10f,.028f})
                 Box(desk,"Pegboard tool clip",x,.193f,.54f,.034f,.010f,.037f,steel);
             Place(desk,"D22",new Vector3(-.096f,.168f,.517f),new Vector3(.139f,.023f,.026f),new Vector3(0,0,-75));
