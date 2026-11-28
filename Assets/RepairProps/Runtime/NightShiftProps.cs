@@ -24,7 +24,7 @@ namespace BorderRepair.RepairProps
         readonly List<Object> owned = new List<Object>();
         readonly Transform[] reels = new Transform[2];
         Transform playKey, water, grip;
-        Material lamp;
+        Material lamp, liquid;
         bool playing, gripped;
         float fill = .72f;
 
@@ -68,6 +68,13 @@ namespace BorderRepair.RepairProps
             float radius = Mathf.Lerp(low.x, high.x, Mathf.InverseLerp(low.y, high.y, level));
             water.localPosition = Vector3.up * (level * Metre);
             water.localScale = new Vector3(radius, 1, radius);
+        }
+
+        // Water as poured; tea darkens it as it steeps (B1Vessel).
+        public void SetLiquidColour(Color colour)
+        {
+            if (liquid == null) return;
+            liquid.SetColor("_BaseColor", colour);
         }
 
         public void SetGripped(bool value)
@@ -234,7 +241,8 @@ namespace BorderRepair.RepairProps
             water = Child(Cup, "Water surface");
             var surface = new Geometry();
             // Unit radius for SetWater; the raised meniscus meets the tapered inner wall.
-            surface.Lathe(Finish("Water", 0x9CBABA, .02f, .94f, .46f), Vector3.zero,
+            liquid = Finish("Water", 0x9CBABA, .02f, .94f, .46f);
+            surface.Lathe(liquid, Vector3.zero,
                 Quaternion.identity, 64, P(1.009f, .60f), P(.985f, .23f), P(.945f, .03f), P(0, 0));
             Render(water, surface, false);
         }
@@ -381,8 +389,8 @@ namespace BorderRepair.RepairProps
         static Vector2 P(float radius, float height) => new Vector2(radius, height);
         static Vector4 K(float x, float y, float z, float radius) => new Vector4(x, y, z, radius);
 
-        // One submesh per finish. Small details share a renderer with their rigid body.
-        sealed class Geometry
+        // One submesh per finish. Small details share a renderer with their rigid body. Also used by B1HandProps.
+        internal sealed class Geometry
         {
             public readonly List<Material> Materials = new List<Material>();
             readonly List<List<int>> groups = new List<List<int>>();

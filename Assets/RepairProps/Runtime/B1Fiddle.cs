@@ -26,6 +26,15 @@ namespace BorderRepair.RepairProps
         public int State { get; private set; }
         public int Uses { get; private set; }
         public bool Busy => busy != null;
+        // For the hand (B1Hand): the cold tap's mouth and the dispenser's stack of paper cups; the thermos's mouth while
+        // it tips over a cup the hand holds, and how fast the tea runs out of it (0..1).
+        public Vector3 Spout { get; private set; }
+        public Transform Stack { get; private set; }
+        public Vector3 FlaskMouth { get; private set; }
+        public float PourFlow { get; private set; }
+        public Vector3 CapAside => itemPos + Vector3.right * .1f + Vector3.forward * .02f;
+        bool tapDown;
+        Coroutine glug;
 
         Coroutine busy;
         Color[] glowBase;
@@ -54,6 +63,14 @@ namespace BorderRepair.RepairProps
             // The radio starts off; the rest as the room was dressed (bulb and heater lit).
             if (kind == B1FiddleKind.Radio) SetGlow(0);
             if (kind == B1FiddleKind.Heater) Loop(B1FiddleSound.Hum, .16f);
+            if (kind == B1FiddleKind.WaterDispenser && item != null)
+            {
+                var tap = item.GetComponentInChildren<Renderer>();
+                var b = tap != null ? tap.bounds : new Bounds(item.position, Vector3.zero);
+                Spout = new Vector3(b.center.x, b.min.y, b.center.z);
+                if (item.parent != null)
+                    foreach (var t in item.parent.GetComponentsInChildren<Transform>(true)) if (t.name == "Paper cups") { Stack = t; break; }
+            }
             B1FiddleRuntime.Ensure();
         }
 
@@ -115,6 +132,76 @@ namespace BorderRepair.RepairProps
                     return RadioLines[State - 1];
             }
             return null;
+        }
+
+        // The hand holds a cup under the cold tap: pressed while the water runs, the bottle glugs when it is let go.
+        public void PressTap(bool down)
+        {
+            if (kind != B1FiddleKind.WaterDispenser || item == null || tapDown == down) return;
+            tapDown = down;
+            item.position = itemPos + Vector3.down * (down ? .008f : 0);
+            if (down) { Play(B1FiddleSound.Click, .25f); return; }
+            Uses++;
+            Play(B1FiddleSound.Gurgle, .7f);
+            if (glug != null) StopCoroutine(glug);
+            if (second != null) glug = StartCoroutine(Glug());
+        }
+
+        IEnumerator Glug()
+        {
+            for (float t = 0; t < .9f; t += Time.deltaTime)
+            {
+                second.position = secondPos + Vector3.up * Mathf.Sin(t * 30) * .002f * (1 - t / .9f);
+                yield return null;
+            }
+            second.position = secondPos;
+            glug = null;
+        }
+
+        // The hand holds the bedside mug beside the thermos: the cup comes off the top if it is on, the flask tips over
+        // the mug (towards `toward`) and stands back up; B1Hand fills the mug while PourFlow runs. Where the mug is held.
+        public bool TipFlask(Vector3 toward, out Vector3 mugAt)
+        {
+            mugAt = default;
+            if (kind != B1FiddleKind.Thermos || busy != null || item == null || second == null) return false;
+            var dir = Vector3.ProjectOnPlane(toward, Vector3.up);
+            if (dir.sqrMagnitude < 1e-6f) return false;
+            dir.Normalize();
+            var body = item.GetComponent<Renderer>();
+            float baseY = body != null ? body.bounds.min.y : itemPos.y;
+            mugAt = new Vector3(itemPos.x, baseY, itemPos.z) + dir * .23f + Vector3.up * .055f;
+            Uses++;
+            busy = StartCoroutine(Tip(dir, baseY, body != null ? body.bounds.max.y : itemPos.y));
+            return true;
+        }
+
+        IEnumerator Tip(Vector3 dir, float baseY, float topY)
+        {
+            if (State == 0)
+            {
+                var aside = CapAside;
+                var cupAt = new Vector3(aside.x, baseY + (secondPos.y - second.GetComponent<Renderer>().bounds.min.y), aside.z);
+                Play(B1FiddleSound.Click, .35f);
+                for (float t = 0; t < .4f; t += Time.deltaTime) { second.position = Arc(secondPos, cupAt, t / .4f); yield return null; }
+                second.position = cupAt;
+                State = 1;
+            }
+            var foot = new Vector3(itemPos.x, baseY, itemPos.z) + dir * .035f;
+            var mouth = new Vector3(itemPos.x, topY, itemPos.z);
+            var axis = Vector3.Cross(Vector3.up, dir);
+            Play(B1FiddleSound.Pour, .7f);
+            for (float t = 0; t < 1.6f; t += Time.deltaTime)
+            {
+                float k = Mathf.Sin(Mathf.Clamp01(t / 1.6f) * Mathf.PI);
+                var q = Quaternion.AngleAxis(k * 62f, axis);
+                item.SetPositionAndRotation(foot + q * (itemPos - foot), q * itemRot);
+                FlaskMouth = foot + q * (mouth - foot);
+                PourFlow = Mathf.InverseLerp(.74f, .95f, k);
+                yield return null;
+            }
+            PourFlow = 0;
+            item.SetPositionAndRotation(itemPos, itemRot);
+            busy = null;
         }
 
         void SetGlow(float k) { for (int i = 0; i < glows.Length; i++) SetGlow(i, k); }
@@ -266,15 +353,25 @@ namespace BorderRepair.RepairProps
             if (toastBox.activeSelf && Time.unscaledTime > toastUntil) toastBox.SetActive(false);
             bool aiming = walker != null && walker.Aiming && walker.Eye != null;
             if (!aiming) { Show(null, false); Aimed = null; return; }
-            if (Time.unscaledTime >= nextProbe)
+            // probed again on the click itself, so it acts on what is under the crosshair now
+            if (Time.unscaledTime >= nextProbe || RepairInput.LeftPressed)
             {
                 nextProbe = Time.unscaledTime + .1f;
                 Aimed = Pick(out float distance); lastDistance = distance;
-                if (Aimed == null) Show(null, false);
-                else if (distance > Reach) Show("够不着：走近一点", false);
-                else Show(Aimed.Hint, true);
             }
-            if (Aimed != null && RepairInput.LeftPressed && !walker.ClickConsumedThisFrame && lastDistance <= Reach)
+            // what the hand would do (B1Hand) comes first: the dispenser fills what it holds, the thermos the mug
+            var hand = B1Hand.Instance;
+            // nothing over the cup while the water runs into it
+            if (hand != null && hand.Flowing) Show(null, false);
+            else if (Aimed == null) Show(hand != null ? hand.AimLine : null, hand == null || hand.AimLineCan);
+            else if (lastDistance > Reach) Show("够不着：走近一点", false);
+            else
+            {
+                bool can = true;
+                string line = hand != null ? hand.HintFor(Aimed, out can) : null;
+                Show(line ?? Aimed.Hint, line == null || can);
+            }
+            if (Aimed != null && RepairInput.LeftPressed && !walker.ClickConsumedThisFrame && lastDistance <= Reach && (hand == null || !hand.Claims(Aimed)))
             {
                 var line = Aimed.Use();
                 if (line != null) Toast(line);

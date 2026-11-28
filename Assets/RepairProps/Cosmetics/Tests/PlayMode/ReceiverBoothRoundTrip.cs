@@ -276,8 +276,12 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
                 var ray = Berth04Playable.Current.Join.Eye.ViewportPointToRay(new Vector3(.5f, .5f));
                 Assert.IsTrue(Physics.Raycast(ray, out var hit, walker.Reach, Physics.DefaultRaycastLayers,
                     QueryTriggerInteraction.Ignore) && hit.collider.transform.IsChildOf(corner.Cup), "cup is within normal grabbing reach");
-                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftCtrl, Key.J));
+                // the hand's left click (B1Hand) on the mug
+                var middle = new Vector2(Screen.width * .5f, Screen.height * .5f);
+                Pointer(middle, true);
                 yield return null;
+                yield return null;
+                Pointer(middle, false);
                 yield return null;
                 Assert.IsFalse(corner.CupHeld, "cannot pick up a cup while carrying the receiver");
                 Assert.IsTrue(Transfer.Carrying);

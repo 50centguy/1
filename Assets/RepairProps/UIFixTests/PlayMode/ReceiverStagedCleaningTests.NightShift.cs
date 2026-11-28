@@ -85,6 +85,25 @@ namespace BorderRepair.RepairProps.UI.Tests
                 OutsideRepair();
             }
 
+            // The hand's buttons (B1Hand): left click, left held, right click, at the crosshair.
+            Vector2 Middle() => new Vector2(Screen.width * .5f, Screen.height * .5f);
+            void Buttons(bool left, bool right)
+            {
+                var state = new MouseState { position = Middle() };
+                if (left) state = state.WithButton(MouseButton.Left);
+                if (right) state = state.WithButton(MouseButton.Right);
+                InputSystem.QueueStateEvent(mouse, state);
+            }
+            IEnumerator Click(bool right = false)
+            {
+                Buttons(!right, right);
+                yield return null;
+                OutsideRepair();
+                Buttons(false, false);
+                yield return null;
+                OutsideRepair();
+            }
+
             IEnumerator WalkTo(Vector3 target)
             {
                 float deadline = Time.realtimeSinceStartup + 20f;
@@ -118,8 +137,9 @@ namespace BorderRepair.RepairProps.UI.Tests
                 yield return Until(() => CrosshairHits(prop), "player's center ray reaches " + prop.name, 2f);
                 yield return null;
             }
-            bool HasPrompt(string key) => corner.GetComponentsInChildren<Text>().Any(t => t.isActiveAndEnabled &&
-                t.canvas != null && t.canvas.isActiveAndEnabled && t.text.Contains(key));
+            bool HasPrompt(string key) => B1FiddleRuntime.Instance != null && B1FiddleRuntime.Instance.HintText != null &&
+                B1FiddleRuntime.Instance.HintText.Contains(key);
+            bool StripSays(string key) => B1Hand.Instance != null && B1Hand.Instance.StripText != null && B1Hand.Instance.StripText.Contains(key);
 
             IEnumerator Shot(string name)
             {
@@ -156,8 +176,7 @@ namespace BorderRepair.RepairProps.UI.Tests
                 var bedside = (corner.Deck.position + corner.Coaster.position) * .5f;
                 walker.LookAt(corner.Deck.position);
                 yield return null;
-                yield return Tap(Key.M);
-                yield return Tap(Key.J);
+                yield return Click();
                 Assert.That(corner.MusicPlaying || corner.CupHeld, Is.False, "bedroom controls require proximity");
 
                 yield return WalkTo(new Vector3(1.90f, 0, 3.90f));
@@ -165,47 +184,51 @@ namespace BorderRepair.RepairProps.UI.Tests
                 yield return Tap(Key.C);
                 yield return Until(() => walker.Crouching && walker.Eye.localPosition.y < 1.2f, "crouched beside the bed");
                 yield return AimAt(corner.Deck);
-                yield return Until(() => HasPrompt("M"), $"deck in reach, walk={clinic.CanAimAtWorkSurface}, menu={RepairPropLauncher.Current?.MenuOpen}, call={ClinicCallRuntime.Current?.Active}, roomcam={clinic.RoomCamera?.name}, camera={camera.name}");
-                yield return Tap(Key.J);
-                Assert.That(corner.CupHeld, Is.False, "looking at the deck cannot pick up its neighbouring cup");
-                yield return Tap(Key.M);
+                yield return Until(() => HasPrompt("播放"), $"deck in reach, walk={clinic.CanAimAtWorkSurface}, menu={RepairPropLauncher.Current?.MenuOpen}, call={ClinicCallRuntime.Current?.Active}, roomcam={clinic.RoomCamera?.name}, camera={camera.name}");
+                yield return Click();
+                Assert.That(corner.CupHeld, Is.False, "a click on the deck cannot pick up its neighbouring cup");
                 bool hostHasAudio = !Application.isBatchMode || (AudioSettings.outputSampleRate > 0 &&
                     AudioSettings.dspTime > dspStart && !Environment.GetCommandLineArgs()
                         .Any(a => string.Equals(a, "-noaudio", StringComparison.OrdinalIgnoreCase)));
                 if (hostHasAudio)
                 {
-                    Assert.That(corner.MusicPlaying, Is.True, "M starts the deck");
+                    Assert.That(corner.MusicPlaying, Is.True, "a left click on the deck starts it");
                     yield return HearNightShiftAudio(music, samples, 3f);
                 }
-                yield return Until(() => HasPrompt("M"), "deck prompt under the crosshair");
+                yield return Until(() => HasPrompt(hostHasAudio ? "停播" : "播放"), "deck prompt under the crosshair");
                 yield return Shot("01-playing");
 
                 yield return AimAt(corner.Cup);
-                yield return Tap(Key.M);
-                if (hostHasAudio) Assert.That(corner.MusicPlaying, Is.True, "M only operates the deck under the crosshair");
-                yield return Tap(Key.J);
-                Assert.That(corner.CupHeld, Is.True, "first J picks up the bedside mug");
+                yield return Until(() => HasPrompt("拿起搪瓷杯"), "mug prompt under the crosshair");
+                yield return Click();
+                if (hostHasAudio) Assert.That(corner.MusicPlaying, Is.True, "the click only operates what is under the crosshair");
+                Assert.That(corner.CupHeld, Is.True, "a left click picks up the bedside mug");
                 Assert.That(corner.SipCount, Is.EqualTo(sips));
                 yield return new WaitForSecondsRealtime(.4f);
+                Assert.That(StripSays("右键"), Is.True, "the held strip says how to put it down: " + B1Hand.Instance?.StripText);
                 float heldY = camera.WorldToViewportPoint(corner.Cup.position).y;
-                yield return Tap(Key.J);
-                Assert.That(corner.SipCount, Is.EqualTo(sips + 1), "second J takes exactly one sip");
-                yield return Until(() => camera.WorldToViewportPoint(corner.Cup.position).y > heldY + .06f &&
-                    HasPrompt("K"), "raised mug and return prompt", 1f);
+                Buttons(true, false);
+                yield return Until(() => corner.SipCount == sips + 1 && camera.WorldToViewportPoint(corner.Cup.position).y > heldY + .06f,
+                    "holding the left button raises the mug for a sip", 3f);
+                OutsideRepair();
                 Assert.That(corner.CupHeld, Is.True);
                 if (hostHasAudio) Assert.That(corner.MusicPlaying, Is.True, "music continues while sipping");
                 yield return Shot("02-sip");
+                yield return new WaitForSecondsRealtime(.5f);
+                Buttons(false, false);
+                yield return new WaitForSecondsRealtime(.5f);
+                Assert.That(corner.SipCount, Is.EqualTo(sips + 1), "one hold takes exactly one sip");
 
                 walker.LookAt(corner.Coaster.position);
                 yield return null;
                 yield return null;
                 Assert.That(Vector3.Distance(camera.transform.position, corner.Coaster.position), Is.LessThan(walker.Reach));
-                yield return Tap(Key.K);
+                yield return Click(right: true);
                 yield return Until(() => !corner.CupHeld && Vector3.Distance(corner.Cup.position, home) < .002f &&
-                    Quaternion.Angle(corner.Cup.rotation, homeRotation) < 1f, "K settles the mug on its coaster");
+                    Quaternion.Angle(corner.Cup.rotation, homeRotation) < 1f, "a right click settles the mug on its coaster");
                 yield return AimAt(corner.Deck);
-                yield return Tap(Key.M);
-                Assert.That(corner.MusicPlaying || music.isPlaying, Is.False, "M stops the deck");
+                yield return Click();
+                Assert.That(corner.MusicPlaying || music.isPlaying, Is.False, "a second click stops the deck");
                 Assert.That(corner.SipCount, Is.EqualTo(sips + 1));
                 yield return Shot("03-returned");
                 if (!hostHasAudio)
@@ -213,6 +236,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             }
             finally
             {
+                Buttons(false, false);
                 AudioListener.volume = previousVolume;
                 if (callsWereEnabled && calls != null) calls.enabled = true;
                 InputSystem.RemoveDevice(keyboard);
