@@ -14,6 +14,9 @@ namespace BorderRepair.RepairProps
         sealed class Track
         {
             public Transform node;
+            public string partName;
+            public Bounds localBounds;
+            public bool hasGeometry;
             public Vector3 centre;
             public Vector3[] position;
             public Quaternion[] rotation;
@@ -54,7 +57,7 @@ namespace BorderRepair.RepairProps
                 string n = Name(r);
                 var node = new GameObject(n).transform;
                 node.SetParent(transform, false);
-                tracks[i] = names[n] = new Track { node = node, centre = V(r), position = new Vector3[frames],
+                tracks[i] = names[n] = new Track { node = node, partName = n, centre = V(r), position = new Vector3[frames],
                     rotation = new Quaternion[frames], visible = new bool[frames] };
             }
             for (int i = 0; i < nMeshes; i++)
@@ -75,7 +78,9 @@ namespace BorderRepair.RepairProps
                 part.transform.SetParent(track.node, false);
                 part.AddComponent<MeshFilter>().sharedMesh = mesh;
                 part.AddComponent<MeshRenderer>().sharedMaterial = mat;
-                surfaces.Add(new SurfaceMesh {track=track.node,bounds=mesh.bounds,vertices=pos,triangles=tris});
+                if (track.hasGeometry) track.localBounds.Encapsulate(mesh.bounds);
+                else { track.localBounds = mesh.bounds; track.hasGeometry = true; }
+                surfaces.Add(new SurfaceMesh { track = track, bounds = mesh.bounds, vertices = pos, triangles = tris });
             }
             for (int f = 0; f < frames; f++) foreach (var track in tracks)
             {
@@ -101,7 +106,7 @@ namespace BorderRepair.RepairProps
 
         sealed class SurfaceMesh
         {
-            public Transform track;
+            public Track track;
             public Bounds bounds;
             public Vector3[] vertices;
             public int[] triangles;
@@ -128,7 +133,8 @@ namespace BorderRepair.RepairProps
             float nearest=float.PositiveInfinity;hit=Vector3.zero;name=null;
             foreach(var surface in surfaces)
             {
-                var node=surface.track;if(!node.gameObject.activeInHierarchy || target!=null && node.name!=target)continue;
+                var node = surface.track.node;
+                if ((target != null && surface.track.partName != target) || !node.gameObject.activeInHierarchy) continue;
                 var local=new Ray(node.InverseTransformPoint(ray.origin),node.InverseTransformDirection(ray.direction));
                 if(!surface.bounds.IntersectRay(local,out var box) || box*node.lossyScale.x>nearest)continue;
                 var verts=surface.vertices;var idx=surface.triangles;
@@ -137,7 +143,7 @@ namespace BorderRepair.RepairProps
                     if(!Face(local,verts[idx[j]],verts[idx[j+1]],verts[idx[j+2]],out float d))continue;
                     var world=node.TransformPoint(local.GetPoint(d));float wd=Vector3.Dot(world-ray.origin,ray.direction);
                     if(wd>=nearest)continue;
-                    nearest=wd;hit=world;name=node.name;
+                    nearest=wd;hit=world;name=surface.track.partName;
                 }
             }
             return name!=null;
@@ -151,10 +157,8 @@ namespace BorderRepair.RepairProps
 
         public Vector3 Center(string part)
         {
-            var t=names[part].node;
-            Bounds bounds=default;bool any=false;
-            foreach(var surf in surfaces)if(surf.track==t){if(!any)bounds=surf.bounds;else bounds.Encapsulate(surf.bounds);any=true;}
-            return t.TransformPoint(bounds.center);
+            var track = names[part];
+            return track.node.TransformPoint(track.localBounds.center);
         }
         Transform upperFrame,chestFrame;
         public void BindUpper(Transform upper,Transform elbow)
@@ -217,14 +221,15 @@ namespace BorderRepair.RepairProps
             int f = Mathf.Clamp(Mathf.FloorToInt(frame) - 1, 0, frames-1), next = Mathf.Min(frames-1, f+1);
             foreach (var t in tracks)
             {
-                float time = frame; string name = t.node.name;
+                float time = frame; string name = t.partName;
                 if (name == "CoverScrew_01") time = stage == 0 ? time : 23;
                 if (name == "CoverScrew_02") time = stage == 0 ? 1 : stage == 1 ? time : 23;
                 if (name == "ServiceCover" && stage < 2) time = 1;
                 int a = Mathf.Clamp(Mathf.FloorToInt(time)-1, 0, frames-1), b = Mathf.Min(frames-1,a+1);
                 float mix = Mathf.Clamp01(time-a-1);
                 t.node.SetLocalPositionAndRotation(Vector3.Lerp(t.position[a],t.position[b],mix), Quaternion.Slerp(t.rotation[a],t.rotation[b],mix));
-                t.node.gameObject.SetActive(t.visible[a]);
+                if (t.node.gameObject.activeSelf != t.visible[a])
+                    t.node.gameObject.SetActive(t.visible[a]);
                 // Dock each parked assembly to the actual instrument tray. Preserve the authored
                 // straight extraction and final insertion next to the bearing before transporting it.
                 bool spare = name.StartsWith("Used /", StringComparison.Ordinal);

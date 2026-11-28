@@ -49,8 +49,7 @@ $unityArgs = @(
     '-testResults', $resFile
     '-logFile', $logFile
 )
-# PlayMode capture tests need a real graphics device; only EditMode is safe without one.
-if ($Platform -eq 'EditMode') { $unityArgs += '-nographics' }
+# The EditMode shader checks and PlayMode captures both need the project's graphics device.
 if ($Filter) {
     $names = @($Filter -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if (!$names.Count) { throw 'Specify at least one test name.' }

@@ -29,6 +29,8 @@ namespace BorderRepair.RepairProps.Cosmetics
         Collider[] colliders;
         bool[] enabledOnBench;
         RepairPropBenchPresentation pausedPresentation;
+        readonly RaycastHit[] placementHits = new RaycastHit[16];
+        string outboundHint;
         float yaw, tilt;
         bool rotating;
         ClinicCallRuntime boothCall;
@@ -97,6 +99,7 @@ namespace BorderRepair.RepairProps.Cosmetics
             matArea = new Bounds(matCenter, matSize);
             colliders = item.GetComponentsInChildren<Collider>(true);
             enabledOnBench = Array.ConvertAll(colliders, c => c.enabled);
+            outboundHint = "将" + clinic.Station.Session.CurrentCase.itemName + "带到转角涂装台，对准转盘";
             Carry(TransferPhase.ToBooth);
             return true;
         }
@@ -151,8 +154,15 @@ namespace BorderRepair.RepairProps.Cosmetics
             if (!area.IntersectRay(ray, out float distance) || distance > clinic.WalkingReach) return false;
             // The carried colliders are off. Ignore the walker's own capsule; real
             // furniture between the eye and the landing surface occludes the interaction.
-            foreach (var hit in Physics.RaycastAll(ray, distance, ~0, QueryTriggerInteraction.Ignore))
-                if (!(hit.collider is CharacterController) && hit.distance + .015f < distance) return false;
+            var hits = placementHits;
+            int count = Physics.RaycastNonAlloc(ray, hits, distance, ~0, QueryTriggerInteraction.Ignore);
+            if (count == hits.Length)
+            {
+                hits = Physics.RaycastAll(ray, distance, ~0, QueryTriggerInteraction.Ignore);
+                count = hits.Length;
+            }
+            for (int i = 0; i < count; i++)
+                if (!(hits[i].collider is CharacterController) && hits[i].distance + .015f < distance) return false;
             return true;
         }
 
@@ -277,7 +287,7 @@ namespace BorderRepair.RepairProps.Cosmetics
                 bool aimed = AimedAtDestination();
                 string hint = Phase == TransferPhase.ToBench
                     ? (aimed ? "E  放回维修台" : "带回维修台，对准绿色工作垫")
-                    : (aimed ? "E  放到喷涂转台" : "将" + clinic.Station.Session.CurrentCase.itemName + "带到转角涂装台，对准转盘");
+                    : (aimed ? "E  放到喷涂转台" : outboundHint);
                 clinic.ShowWorkSurfaceHint(hint);
                 if (aimed && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) TryPlace();
                 return;

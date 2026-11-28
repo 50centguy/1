@@ -271,6 +271,23 @@ namespace BorderRepair.RepairProps.UI.Tests
             string[] targets = { "ServiceCover", "CoverScrew_01", "CoverScrew_02" };
             string Pick(string id) => closeup.Pick(closeup.View.WorldToScreenPoint(op.TargetPoint(id)));
             foreach (string id in targets) Assert.That(Pick(id), Is.EqualTo(id));
+            // Optional benchmark uses the same three camera rays and visible targets on both revisions.
+            if (Environment.GetEnvironmentVariable("MORITA_PICK_BENCHMARK") == "1")
+            {
+                var points = targets.Select(id => (Vector2)closeup.View.WorldToScreenPoint(op.TargetPoint(id))).ToArray();
+                var samples = new double[15];
+                var timer = new System.Diagnostics.Stopwatch();
+                for (int sample = 0; sample < samples.Length; sample++)
+                {
+                    timer.Restart();
+                    foreach (var point in points) closeup.Pick(point);
+                    timer.Stop();
+                    samples[sample] = timer.Elapsed.TotalMilliseconds / points.Length;
+                }
+                Array.Sort(samples);
+                File.WriteAllText(Path.Combine(shots, "pick-median-ms.txt"),
+                    samples[samples.Length / 2].ToString("F4", System.Globalization.CultureInfo.InvariantCulture));
+            }
             closeup.Panel.ArmButton("Scanner").onClick.Invoke();
             Point(middle, false);
             yield return Until(() => closeup.ArmReady && closeup.Aligned, "scanner on arm");
