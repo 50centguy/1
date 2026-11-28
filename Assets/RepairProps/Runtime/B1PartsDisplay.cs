@@ -25,7 +25,7 @@ namespace BorderRepair.RepairProps
                 }
             }
             var normal = (front - .37f * right).normalized;
-            transform.SetPositionAndRotation(new Vector3(oldCenter.x, deskHeight, oldCenter.z) - right * .245f - front * .115f,
+            transform.SetPositionAndRotation(new Vector3(oldCenter.x, deskHeight, oldCenter.z) - right * .135f - front * .18f,
                 Quaternion.LookRotation(-normal, Vector3.up));
             var graphite = Finish("Powder coat", new Color(.095f,.11f,.115f));
             var alloy = Finish("Edge rails", new Color(.23f,.25f,.25f));

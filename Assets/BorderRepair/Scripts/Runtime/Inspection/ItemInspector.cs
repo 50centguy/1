@@ -77,6 +77,8 @@ namespace BorderRepair.Inspection
         float lift;
         const float HoverClearance = 0.02f;
 
+        Vector3? benchSeat;
+        public float? BenchSupportY => benchMounted ? benchSeat?.y : null;
         public bool BenchMounted => benchMounted;
         /// <summary>台面模式下物品被拿起的高度（0 = 放在台面上）。</summary>
         public float Lift => lift;
@@ -84,7 +86,7 @@ namespace BorderRepair.Inspection
         // Opt-in for the physical bench: turning the item lifts it off the bench so it can spin freely in the air,
         // while the camera holds still. Support is measured from the assembled meshes, so parts flying off do not
         // change how it rests.
-        public void SetBenchMounted(bool enabled)
+        public void SetBenchMounted(bool enabled, Vector3? seat = null)
         {
             if (enabled && !benchMounted)
             {
@@ -93,6 +95,7 @@ namespace BorderRepair.Inspection
             }
             if (!enabled && benchMounted) itemAnchor.localPosition = anchorRestLocal;
             benchMounted = enabled;
+            benchSeat = enabled ? seat : null;
             lift = 0f;
             supportLocalCorners = new Vector3[0];
             if (!enabled || CurrentItem == null) return;
@@ -149,7 +152,9 @@ namespace BorderRepair.Inspection
         Vector3 RestPivot()
         {
             var parent = itemAnchor.parent;
-            return parent != null ? parent.TransformPoint(anchorRestLocal) : itemAnchor.position;
+            var pivot = parent != null ? parent.TransformPoint(anchorRestLocal) : itemAnchor.position;
+            if (benchMounted && benchSeat.HasValue) { pivot.x=benchSeat.Value.x; pivot.z=benchSeat.Value.z; }
+            return pivot;
         }
 
         float TargetLift()

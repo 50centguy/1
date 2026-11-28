@@ -65,6 +65,28 @@ namespace BorderRepair.RepairProps.UI.Tests
             RepairPropFeel.Enabled = true;
             yield return Move(new MouseState { position = new Vector2(500, 370) });
             yield return new WaitForSecondsRealtime(.5f);
+            void CheckVisual(Transform owner, string key)
+            {
+                var r=owner.GetComponentsInChildren<MeshRenderer>().Single(m => m.sharedMaterial!=null &&
+                    m.GetComponent<MeshFilter>()?.sharedMesh?.name==key);
+                Assert.That(r.enabled && !r.forceRenderingOff, Is.True,key);
+                Assert.That(r.sharedMaterial.mainTexture, Is.Not.Null,key);
+                Debug.Log($"[Workbench V4] {key} visible on {owner.name}, {r.GetComponent<MeshFilter>().sharedMesh.triangles.Length/3} tris");
+            }
+            CheckVisual(meter.transform,"meter");
+            CheckVisual(loupe.transform,"loupe");
+            CheckVisual(bench.FindProp("BV2_Tool_Screwdriver").transform,"driver");
+            CheckVisual(bench.FindProp("BV2_Tool_Spudger").transform,"pick");
+            var ring = loupe.GetComponentsInChildren<MeshFilter>().Single(m=>m.sharedMesh?.name=="loupe").sharedMesh;
+            var vertices = ring.vertices;
+            var indices = ring.triangles;
+            float Area(Vector3 a, Vector3 b) => a.x*b.y-a.y*b.x;
+            for(int i=0;i<indices.Length;i+=3)
+            {
+                var a=vertices[indices[i]]; var b=vertices[indices[i+1]]; var c=vertices[indices[i+2]];
+                float ab=Area(a,b), bc=Area(b,c), ca=Area(c,a);
+                Assert.False(ab*bc>0 && bc*ca>0, "An opaque triangle crosses the optical axis.");
+            }
             var meterHome = meter.transform.position;
             var lensHome = loupe.transform.position;
             var blackHome = bench.Leads.Probe(1).position;

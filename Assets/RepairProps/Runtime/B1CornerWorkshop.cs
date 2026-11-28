@@ -7,7 +7,7 @@ using UnityEngine;
 namespace BorderRepair.RepairProps
 {
     [AddComponentMenu("")]
-    public sealed class B1CornerWorkshop : MonoBehaviour
+    public sealed partial class B1CornerWorkshop : MonoBehaviour
     {
         public Transform PaintBooth { get; private set; }
         public Renderer FilterFace { get; private set; }
@@ -15,6 +15,7 @@ namespace BorderRepair.RepairProps
 
         readonly List<UnityEngine.Object> owned = new List<UnityEngine.Object>();
         Material steel, enamel, graphite, rubber, bulb, liner;
+        Material traySteel;
         Transform workshop;
         CanvasGroup benchSign;
         float originalSignAlpha;
@@ -45,7 +46,7 @@ namespace BorderRepair.RepairProps
             enamel = Stock("PaintGreen", new Color(.43f,.48f,.40f), .36f,.32f);
             graphite = Stock("DarkSteel", new Color(.46f,.48f,.49f), .30f,.35f);
             rubber = Stock("Rubber", new Color(.21f,.21f,.20f), .05f,.23f);
-            liner = Stock("Ivory", new Color(.74f,.72f,.64f), .4f,.39f);
+            liner = Stock("Ivory", new Color(.45f,.47f,.43f), .18f,.28f);
             bulb = Stock("LampWarm", new Color(1f,.90f,.72f), .05f,.43f);
             bulb.EnableKeyword("_EMISSION");
             bulb.SetColor("_EmissionColor", new Color(1.7f,1.22f,.74f));
@@ -72,9 +73,21 @@ namespace BorderRepair.RepairProps
             foreach (float z in new[]{1.96f,2.54f})
                 Box(workshop,"End frame leg",-.105f,underside*.5f,z,.042f,underside,.042f,graphite,true);
             Box(workshop,"End frame stretcher",-.105f,.12f,2.25f,.035f,.038f,.58f,graphite,true);
+            // The twin-gauge tester sits on the lower riser beneath the new supply shelf.
+            var gauges = model.Where(r => r.name.StartsWith("BV2_Fixture",StringComparison.Ordinal)).Select(r => r.transform).ToHashSet();
+            foreach (var gauge in gauges)
+                if (!gauge.GetComponentsInParent<Transform>(true).Skip(1).Any(gauges.Contains))
+                    gauge.position += new Vector3(.03f,-.122f,0);
             AddPegboard(model.First(r => r.name == "BV2_Pegboard").bounds);
             PaintBooth = Node(workshop,"B1 Paint Booth",new Vector3(-.60f,1.10f,2.26f));
             MakeBooth(surface - PaintBooth.position.y);
+            var cuttingMat = model.First(r => r.name == "BV2_Mat");
+            var darkMat = new Material(cuttingMat.sharedMaterial) { name = "B1 worn green cutting mat", color = new Color(.70f,.76f,.66f) };
+            owned.Add(darkMat);
+            cuttingMat.sharedMaterial = darkMat;
+            traySteel = new Material(graphite) { name = "Blued tray steel", mainTexture = null, color = new Color(.14f,.16f,.15f) };
+            owned.Add(traySteel);
+            DressServiceBench(cuttingMat.bounds);
         }
 
         IEnumerator Start()
@@ -218,69 +231,100 @@ namespace BorderRepair.RepairProps
             Mount(panel,"Graphite punched face",sheet,graphite);
             foreach (float y in new[]{-height*.5f,height*.5f})
                 Box(panel,"Folded pegboard rim",width*.5f,y,-.002f,width,.013f,.012f,steel);
-            Box(panel,"Corner strip housing",width-.42f,height*.5f+.035f,-.064f,.82f,.047f,.085f,graphite);
-            Box(panel,"Warm corner strip",width-.42f,height*.5f+.009f,-.064f,.76f,.009f,.04f,bulb);
+            Box(panel,"Corner strip housing",.98f,-.020f,-.072f,.82f,.047f,.085f,graphite);
+            Box(panel,"Warm corner strip",.98f,-.045f,-.072f,.76f,.009f,.04f,bulb);
+        }
+
+        Transform airbrush, airbrushDock, hoseSocket;
+        LineRenderer airHose;
+        public void PoseAirbrush(Camera camera, Vector3? surface)
+        {
+            if (airbrush == null) return;
+            if (camera != null && surface.HasValue)
+            {
+                var from = camera.transform;
+                var nozzle = surface.Value + from.right*.026f - from.up*.011f - from.forward*.040f;
+                var aim = (surface.Value-nozzle).normalized;
+                var rotation = Quaternion.LookRotation(Vector3.Cross(aim,from.up),Vector3.Cross(Vector3.Cross(aim,from.up),aim));
+                airbrush.SetPositionAndRotation(nozzle - rotation*(Vector3.right*(.0725f*airbrush.lossyScale.x)),rotation);
+            }
+            else airbrush.SetPositionAndRotation(airbrushDock.position,airbrushDock.rotation);
+            var start = hoseSocket.position;
+            var end = airbrush.TransformPoint(new Vector3(-.00133f,-.04317f,0));
+            Vector3 floor = hoseSocket.position - Vector3.up*.034f;
+            for(int i=0;i<airHose.positionCount;i++)
+            {
+                float t=(float)i/(airHose.positionCount-1);
+                var point=Vector3.Lerp(start,end,t);
+                if(i>0 && i<airHose.positionCount-1)
+                    point.y=Mathf.Max(floor.y+.002f,point.y-.075f*4*t*(1-t));
+                point+=hoseSocket.forward*.018f*Mathf.Sin(t*Mathf.PI);
+                airHose.SetPosition(i,point);
+            }
         }
 
         void MakeBooth(float baseY)
         {
             var b = Node(PaintBooth,"Paint Booth Shell",Vector3.up*baseY);
-            Box(b,"Spill pan",0,.012f,0,.90f,.024f,.56f,steel,true);
-            Box(b,"Rear plenum",0,.29f,.25f,.90f,.55f,.06f,liner,true);
-            // Section in Y/Z: a deep lower splash wing steps back to the overhead canopy.
-            Vector2[] section = {new Vector2(.02f,.25f),new Vector2(.55f,.25f),
-                new Vector2(.55f,-.19f),new Vector2(.42f,-.19f),new Vector2(.02f,-.28f)};
-            foreach (float x in new[]{-.435f,.435f})
+            var shell = Place(b,"P10",Vector3.zero,new Vector3(.95f,.501f,.56f),new Vector3(0,180f,0),keepPartNames:true);
+            if (shell != null)
             {
-                string side = x<0 ? "Left" : "Right";
-                var wall = Profile(b,side+" splash cheek",x-.015f,x+.015f,section,liner);
-                wall.gameObject.AddComponent<MeshCollider>().sharedMesh = wall.GetComponent<MeshFilter>().sharedMesh;
-                Node(b,"Opening "+side+" Inner Edge",new Vector3(Mathf.Sign(x)*.42f,.25f,-.19f));
+                foreach (var panel in shell.GetComponentsInChildren<MeshFilter>())
+                {
+                    if (panel.name.EndsWith("splash cheek", StringComparison.Ordinal))
+                        panel.name = panel.GetComponent<Renderer>().bounds.center.x < b.position.x ? "Left splash cheek" : "Right splash cheek";
+                    panel.gameObject.AddComponent<MeshCollider>().sharedMesh = panel.sharedMesh;
+                }
             }
-            Vector2[] canopy = {new Vector2(.51f,-.21f),new Vector2(.51f,.28f),new Vector2(.64f,.22f),
-                new Vector2(.64f,-.115f),new Vector2(.55f,-.21f)};
-            var hood = Profile(b,"Folded exhaust canopy",-.45f,.45f,canopy,steel);
-            hood.gameObject.AddComponent<MeshCollider>().sharedMesh = hood.GetComponent<MeshFilter>().sharedMesh;
             AddFilter(b);
-            Disc(b,"Turntable bearing",new Vector3(0,.044f,-.038f),.075f,.040f,graphite);
-            Turntable = Disc(b,"Paint Booth Turntable",new Vector3(0,.073f,-.038f),.185f,.022f,rubber);
+            var brushAsset=Resources.Load<GameObject>("WorkbenchV4/airbrush");
+            if(brushAsset!=null)
+            {
+                airbrushDock=Node(b,"Airbrush dock",new Vector3(.367f,.295f,-.101f));
+                airbrush=Instantiate(brushAsset,b,false).transform;
+                airbrush.name="V4 airbrush";
+                airbrush.localScale *= 1.15f;
+                airbrushDock.localRotation=Quaternion.Euler(0,159f,5f);
+                Box(b,"Airbrush dock backing plate",.449f,.251f,-.095f,.019f,.054f,.052f,graphite);
+                hoseSocket=Node(b,"Air supply",new Vector3(.427f,.056f,-.161f));
+                var fitting = Disc(b,"Air line wall coupling",new Vector3(.443f,.056f,-.161f),.009f,.033f,steel);
+                fitting.transform.localRotation = Quaternion.Euler(0,0,90f);
+                airHose=Node(b,"Airbrush hose",Vector3.zero).gameObject.AddComponent<LineRenderer>();
+                airHose.positionCount=13; airHose.widthMultiplier=.004f;
+                airHose.numCornerVertices=3; airHose.numCapVertices=2;
+                airHose.sharedMaterial=rubber; airHose.useWorldSpace=true;
+                PoseAirbrush(null,null);
+            }
+            Disc(b,"Turntable bearing",new Vector3(0,.044f,-.038f),.145f,.040f,graphite);
+            Turntable = Disc(b,"Paint Booth Turntable",new Vector3(0,.073f,-.038f),.166f,.022f,graphite);
             var platter = Turntable.gameObject.AddComponent<MeshCollider>();
             platter.sharedMesh = Turntable.GetComponent<MeshFilter>().sharedMesh;
-            Disc(b,"Turntable inset",new Vector3(0,.085f,-.038f),.168f,.003f,steel);
+            Box(b,"Turntable index plate",0,.071f,-.204f,.046f,.014f,.002f,enamel);
             for (int i=-1;i<=1;i+=2)
             {
-                Box(b,"Recessed lamp bezel",i*.19f,.505f,-.09f,.315f,.022f,.082f,graphite);
-                Box(b,"Warm diffuser",i*.19f,.491f,-.09f,.29f,.010f,.056f,bulb);
+                var stripCenter = new Vector3(i*.445f,.226f,-.162f);
+                Box(b,"Inner wall lamp base",i*.451f,stripCenter.y,stripCenter.z,.020f,.224f,.040f,graphite);
+                var fixture = Node(b,"Vertical task lamp",stripCenter);
+                fixture.localRotation = Quaternion.Euler(0,-i*105f,0);
+                Box(fixture,"Lamp bezel",0,0,0,.038f,.228f,.014f,steel);
+                Box(fixture,"Warm diffuser",0,0,.008f,.025f,.210f,.008f,bulb);
+                var origin = stripCenter + fixture.localRotation * (Vector3.forward*.015f);
+                var taskLight = Node(b,"Paint booth cross light",origin).gameObject.AddComponent<Light>();
+                taskLight.type = LightType.Spot;
+                taskLight.color = new Color(1f,.88f,.74f);
+                taskLight.intensity = i < 0 ? 1.0f : .78f;
+                taskLight.range = .85f;
+                taskLight.spotAngle = 112f;
+                taskLight.innerSpotAngle = 54f;
+                taskLight.transform.localRotation = Quaternion.LookRotation(new Vector3(0,.257f,-.055f)-origin);
             }
-            var light = Node(b,"Paint Booth Warm Task Light",new Vector3(0,.475f,-.09f)).gameObject.AddComponent<Light>();
-            light.type=LightType.Spot; light.color=new Color(1f,.84f,.66f);
-            light.intensity=2.8f; light.range=1.15f; light.spotAngle=99; light.innerSpotAngle=56;
-            light.transform.localRotation=Quaternion.LookRotation(new Vector3(0,-.31f,.26f));
+            DressPaintBooth(b);
             AddDuct(b);
-        }
-
-        // The polygon is counterclockwise in (Z,Y). Extrude with closed ends.
-        MeshRenderer Profile(Transform parent,string name,float left,float right,Vector2[] polygon,Material material)
-        {
-            Vector3 At(float x,int i) => new Vector3(x,polygon[i].x,polygon[i].y);
-            var sheet = new Sheet();
-            for (int i=0;i<polygon.Length;i++)
-            {
-                int j=(i+1)%polygon.Length;
-                sheet.Quad(At(left,i),At(right,i),At(right,j),At(left,j));
-            }
-            // Each outline starts at a corner with a clear line to the entire profile.
-            for (int i=1;i<polygon.Length-1;i++)
-            {
-                sheet.Triangle(At(left,0),At(left,i),At(left,i+1));
-                sheet.Triangle(At(right,0),At(right,i+1),At(right,i));
-            }
-            return Mount(parent,name,sheet,material);
         }
 
         void AddFilter(Transform b)
         {
-            const float left=-.353f,right=.353f,bottom=.076f,top=.452f;
+            const float left=-.290f,right=.290f,bottom=.140f,top=.393f;
             var pleats=new Sheet();
             const int folds=42;
             for (int i=0;i<folds*2;i++)
@@ -289,7 +333,10 @@ namespace BorderRepair.RepairProps
                 float z0=i%2==0 ? .197f : .210f, z1=i%2==0 ? .210f : .197f;
                 pleats.Quad(new Vector3(x0,bottom,z0),new Vector3(x0,top,z0),new Vector3(x1,top,z1),new Vector3(x1,bottom,z1));
             }
-            FilterFace=Mount(b,"Paint Booth Filter Face",pleats,graphite);
+            var paper = new Material(liner) { name="Paint booth filter paper", mainTexture=null, color=new Color(.52f,.45f,.36f) };
+            paper.SetFloat("_Metallic",0f);
+            owned.Add(paper);
+            FilterFace=Mount(b,"Paint Booth Filter Face",pleats,paper);
             var guard=new Sheet();
             float width=right-left,height=top-bottom;
             // Two diagonal wire runs, clipped at the edges of the cassette.
@@ -304,7 +351,7 @@ namespace BorderRepair.RepairProps
                     var half=Vector3.right*.00135f;
                     guard.Quad(a-half,c-half,c+half,a+half);
                 }
-            Mount(b,"Diamond filter guard",guard,steel);
+            Mount(b,"Diamond filter guard",guard,graphite);
             foreach (float x in new[]{left,right})
                 Box(b,"Filter side channel",x,(bottom+top)/2,.19f,.014f,height+.014f,.018f,steel);
             foreach (float y in new[]{top,bottom})
@@ -314,20 +361,20 @@ namespace BorderRepair.RepairProps
         void AddDuct(Transform b)
         {
             // Spun sheet-metal elbow. Bend from vertical into the wall, with raised swaged seams.
-            const float radius=.075f,bend=.132f;
-            Vector3 Path(float a) => new Vector3(0,.715f+bend*Mathf.Sin(a),.105f+bend*(1-Mathf.Cos(a)));
-            Vector3 Tangent(float a) => new Vector3(0,Mathf.Cos(a),Mathf.Sin(a));
+            const float radius=.045f,bend=.070f;
+            Vector3 Path(float a) => new Vector3(-.061f+bend*(1-Mathf.Cos(a)),.518f+bend*Mathf.Sin(a),.153f);
+            Vector3 Tangent(float a) => new Vector3(Mathf.Sin(a),Mathf.Cos(a),0);
             void Sleeve(string name,Vector3 start,Vector3 end,float r,Material material)
             {
                 var t=Disc(b,name,(start+end)*.5f,r,Vector3.Distance(start,end),material).transform;
                 t.localRotation=Quaternion.FromToRotation(Vector3.up,(end-start).normalized);
             }
-            Sleeve("Exhaust spigot",new Vector3(0,.635f,.105f),Path(0),radius,steel);
+            Sleeve("Exhaust spigot",new Vector3(-.061f,.498f,.153f),Path(0),radius,steel);
             var shell=new Sheet();
             Vector3 Skin(float a,int k)
             {
                 float roll=k*2*Mathf.PI/24;
-                return Path(a)+radius*(Vector3.right*Mathf.Cos(roll)+Vector3.Cross(Vector3.right,Tangent(a))*Mathf.Sin(roll));
+                return Path(a)+radius*(Vector3.forward*Mathf.Cos(roll)+Vector3.Cross(Vector3.forward,Tangent(a))*Mathf.Sin(roll));
             }
             for (int j=0;j<8;j++)
             {
@@ -336,8 +383,10 @@ namespace BorderRepair.RepairProps
             }
             Mount(b,"Exhaust elbow",shell,steel);
             var end=Path(Mathf.PI*.5f);
-            Sleeve("Exhaust wall sleeve",end,new Vector3(0,end.y,.34f),radius,steel);
-            Sleeve("Exhaust wall flange",new Vector3(0,end.y,.332f),new Vector3(0,end.y,.353f),.108f,graphite);
+            var outlet = new Vector3(.301f,end.y,end.z);
+            Sleeve("Exhaust wall sleeve",end,outlet,radius,steel);
+            Box(b,"Duct outlet box",.333f,end.y,.208f,.080f,.116f,.145f,steel);
+            Box(b,"Duct wall flange",.333f,end.y,.280f,.104f,.143f,.012f,graphite);
             for (int j=0;j<=4;j++)
             {
                 float a=j*Mathf.PI/8f;

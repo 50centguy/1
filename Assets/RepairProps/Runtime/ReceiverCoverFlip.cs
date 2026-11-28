@@ -6,12 +6,33 @@ namespace BorderRepair.RepairProps
     public sealed partial class RepairPropBenchPresentation
     {
         Part flippingCover;
+        Part serviceCover;
+        Quaternion closedChassisRotation;
+        Quaternion openChassisRotation;
         Vector3 restingCoverPosition;
         Quaternion restingCoverRotation;
         public bool IsFlippingReceiverCover => flippingCover != null;
 
         public bool ReceiverRestorationBench => clinic != null && clinic.gameObject.scene.path == RepairBenchV2Runtime.PlayableClinicPath &&
             flow.Definition.kind == RepairPropKind.Receiver && flow.Session?.CaseIndex == 0;
+
+        void SetUpChassisRest()
+        {
+            if (!ReceiverRestorationBench) return;
+            serviceCover = parts.Find(p => p.node.objectName == "RX_RearCover");
+            closedChassisRotation = transform.localRotation;
+            var boardNormal = closedChassisRotation * Vector3.back;
+            openChassisRotation = Quaternion.FromToRotation(boardNormal, Vector3.up) * closedChassisRotation;
+        }
+
+        void SettleChassisOnCradle()
+        {
+            if (serviceCover == null) return;
+            // The inspector rotates its parent anchor while the player handles the receiver.
+            // Change only the resting pose, letting the inspector keep the base on its support.
+            var target = serviceCover.removed ? openChassisRotation : closedChassisRotation;
+            transform.localRotation = Quaternion.RotateTowards(transform.localRotation, target, 105f * Time.unscaledDeltaTime);
+        }
 
         public bool CanFlipReceiverCover
         {

@@ -84,6 +84,7 @@ namespace BorderRepair.RepairProps
                 parts.Add(part);
                 proxy.gameObject.SetActive(false);
             }
+            SetUpChassisRest();
             flow.Changed += Synchronize;
         }
 
@@ -176,6 +177,9 @@ namespace BorderRepair.RepairProps
                 if (!pose.HasValue) return;
                 screwTray.SetPositionAndRotation(pose.Value.position, pose.Value.rotation);
                 SeatTrayScrews();
+                var workshop=RepairBenchV2Runtime.Current?.GetComponent<B1CornerWorkshop>();
+                if (workshop!=null && parkedCoverBounds.HasValue)
+                    workshop.MakeReceiverPartsCarrier(parkingRoot.transform,parkedCoverBounds.Value,VisualBounds(trayShell),mat.max.y);
             }
             foreach (var part in parts.OrderByDescending(p => VisualBounds(p.visuals).size.sqrMagnitude))
             {
@@ -208,8 +212,17 @@ namespace BorderRepair.RepairProps
                 if (onMat)
                 {
                     // Screen targets express a preference only. Evaluate the entire mat without moving the camera.
-                    var target = visual == screwTray ? new Vector2(.46f, .22f) : new Vector2(.61f, .34f);
-                    slots = slots.OrderBy(p => ((Vector2)camera.WorldToViewportPoint(p) - target).sqrMagnitude).ToList();
+                    if (visual == screwTray && parkedCoverBounds.HasValue)
+                    {
+                        var lid = parkedCoverBounds.Value;
+                        var beside = lid.center + Vector3.forward * (lid.extents.z + VisualBounds(meshes).extents.z + .018f);
+                        slots = slots.OrderBy(p => (p - beside).sqrMagnitude).ToList();
+                    }
+                    else
+                    {
+                        var target = new Vector2(.26f, .36f);
+                        slots = slots.OrderBy(p => ((Vector2)camera.WorldToViewportPoint(p) - target).sqrMagnitude).ToList();
+                    }
                 }
                 Bounds bounds = default;
                 Vector3 extents = default;
@@ -346,6 +359,7 @@ namespace BorderRepair.RepairProps
             if (!laidOut) Layout();
             if (!laidOut) return;
             Synchronize();
+            SettleChassisOnCradle();
             foreach (var part in parts)
             {
                 if (part.moving)

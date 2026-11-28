@@ -147,7 +147,14 @@ namespace BorderRepair.RepairProps.UI.Tests
                 }
                 CollectionAssert.AreEqual(lighting, BenchLighting(cover));
             }
+            void CheckArt(RepairBenchProp tool, string key)
+            {
+                var r=tool.GetComponentsInChildren<MeshRenderer>().Single(m=>m.GetComponent<MeshFilter>()?.sharedMesh?.name==key);
+                Assert.That(r.enabled && !r.forceRenderingOff && r.sharedMaterial.mainTexture!=null,Is.True,key);
+                Debug.Log($"[Workbench V4] {key} visible on {tool.name}, {r.GetComponent<MeshFilter>().sharedMesh.triangles.Length/3} tris");
+            }
             yield return Pick(brush, camera, bridge);
+            CheckArt(brush,"brush"); CheckArt(brush,"blower");
             Assert.That(cleaning.Cleaning && cleaning.Method == CleanMethod.Cloth, Is.True, "left click picks up the real brush");
             // Let the hover/tool motion settle, then take the first shot before a stroke or a scan tint.
             var proofPark = new Vector2(444, 325);
@@ -196,6 +203,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(solvent.gameObject.activeInHierarchy, Is.True, "solvent joins the tray after dust");
             Assert.That(scraper.gameObject.activeInHierarchy, Is.False, "the scraper waits");
             yield return Pick(solvent, camera, bridge);
+            CheckArt(solvent,"pump");
             Assert.That(cleaning.Cleaning && cleaning.Method == CleanMethod.Solvent, Is.True, "the tray click switches from the brush");
             yield return FinishPatch(cover, points, oil);
             yield return null;
@@ -208,6 +216,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             MatchView();
             yield return view.Capture(Path.Combine(Proof, "04-glue-remains.png"));
             yield return Pick(scraper, camera, bridge);
+            CheckArt(scraper,"scraper");
             Assert.That(cleaning.Cleaning && cleaning.Method == CleanMethod.Scraper, Is.True, "the scraper can now be picked up");
             yield return FinishPatch(cover, points, glue);
             yield return Until(() => cleaning.AllClean, "all three patches were cleared");
@@ -362,6 +371,8 @@ namespace BorderRepair.RepairProps.UI.Tests
             yield return Until(() => ActionButton("翻面_背盖")?.interactable == true, "parked cover flip control");
             yield return Click(ActionButton("翻面_背盖"));
             yield return Until(() => !presentation.IsFlippingReceiverCover && ExteriorUp(cover) < -.95f, "button turns the inside face up");
+            Assert.That(Vector3.Dot(bridge.transform.TransformDirection(Vector3.back), Vector3.up),
+                Is.GreaterThan(.98f), "receiver rests board-side up after opening the cover");
             yield return TrayShot("03-interior-and-tray");
             Assert.That(presentation.TryFlipReceiverCover(), Is.True);
             yield return Settle();
@@ -543,6 +554,24 @@ namespace BorderRepair.RepairProps.UI.Tests
             var root = bridge.BenchPresentation.ParkingRoot.transform;
             var floor = root.Find("RX_ScrewTray/Floor").GetComponent<MeshRenderer>();
             var tray = floor.transform.parent;
+            var insert = tray.Find("V4 bath-dry");
+            var wet = tray.Find("Tank/CaseMount/V4 bath");
+            foreach(var art in new[] {insert,wet})
+            {
+                Assert.That(art,Is.Not.Null,"Textured bath shell");
+                var renderer=art.GetComponent<MeshRenderer>();
+                Assert.True(renderer.enabled && renderer.sharedMaterial.mainTexture!=null);
+            }
+            Assert.AreEqual(6,tray.Find("DrySeats").childCount);
+            // The imported insert uses source grid coordinates measured in screw pitches.
+            foreach(Transform seat in tray.Find("DrySeats"))
+            {
+                var p=insert.InverseTransformPoint(seat.position);
+                Assert.That(Mathf.Abs(p.x-Mathf.Round(p.x)),Is.LessThan(.025f),"dry row alignment");
+                Assert.That(Mathf.Abs(Mathf.Abs(p.z)-.5f),Is.LessThan(.025f),"dry column alignment");
+                Assert.That(p.y,Is.EqualTo(.0025f).Within(.0005f),"dry support height");
+            }
+            Debug.Log("[Workbench V4] bath + bath-dry visible; six dry seats registered");
             var shell = tray.GetComponentsInChildren<MeshRenderer>().Where(r => r.enabled && r.transform.parent == tray).ToArray();
             var screws = root.GetComponentsInChildren<RepairPropParkedPart>()
                 .Where(p => p.Owner == bridge.Flow && p.Target.Contains("Screw_"))

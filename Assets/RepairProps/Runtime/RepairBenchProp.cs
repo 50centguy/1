@@ -56,6 +56,14 @@ namespace BorderRepair.RepairProps
         internal bool CradledLoupe { get; set; }
         internal bool LoupeRequested { get; private set; }
         Quaternion lensRotation;
+        Bounds lensEnvelope;
+        float lensFloor;
+
+        internal void SetLensEnvelope(Bounds bounds, float floorY)
+        {
+            lensEnvelope = bounds;
+            lensFloor = floorY;
+        }
 
         internal void HoldLens(Vector3 center, Quaternion rotation)
         {
@@ -262,6 +270,16 @@ namespace BorderRepair.RepairProps
                     float k = 1f - Mathf.Exp(-(holding ? 22f : 14f) * Time.unscaledDeltaTime);
                     if (!posed) { posNow = transform.position; rotNow = transform.rotation; posed = true; }
                     posNow = Vector3.Lerp(posNow, position, k); rotNow = Quaternion.Slerp(rotNow, rotation, k);
+                    if (CradledLoupe)
+                    {
+                        // Check the actual interpolated pose, also while the head swings back into its fork.
+                        var scale = transform.lossyScale;
+                        var extent = Vector3.Scale(scale, lensEnvelope.extents);
+                        var up = Quaternion.Inverse(rotNow) * Vector3.up;
+                        float lowest = posNow.y + (rotNow * Vector3.Scale(scale, lensEnvelope.center)).y
+                            - Vector3.Dot(extent, new Vector3(Mathf.Abs(up.x), Mathf.Abs(up.y), Mathf.Abs(up.z)));
+                        posNow.y += Mathf.Max(0, lensFloor + .002f - lowest);
+                    }
                     transform.SetPositionAndRotation(posNow, rotNow);
                     break;
             }

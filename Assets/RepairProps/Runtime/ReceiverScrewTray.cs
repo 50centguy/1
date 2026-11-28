@@ -5,10 +5,9 @@ namespace BorderRepair.RepairProps
 {
     public sealed partial class RepairPropBenchPresentation
     {
-        const int TrayColumns = 3;
+        const int TrayColumns = 2;
         const float TrayBase = .0025f;
         const float LooseScrewScale = 1.45f;
-        const float TrayRim = .002f;
         const float BathSeconds = 2.4f;
 
         readonly List<Part> trayScrews = new List<Part>();
@@ -23,13 +22,12 @@ namespace BorderRepair.RepairProps
         readonly List<Part> bathLoad = new List<Part>();
         readonly HashSet<Part> treated = new HashSet<Part>();
         Transform screwTray;
-        Material trayMaterial;
+        Vector3[] seatOffsets;
         Renderer[] trayShell;
         Vector2 trayPitch;
         RepairPropStationBridge bathOwner;
         Transform bathBubbles;
         Renderer cycleLamp;
-        MaterialPropertyBlock lampBlock;
         readonly List<Transform> bubbles = new List<Transform>();
         float bathStarted;
 
@@ -74,61 +72,13 @@ namespace BorderRepair.RepairProps
             if (trayScrews.Count == 0) return;
             bathOwner = GetComponent<RepairPropStationBridge>();
             foreach (var p in trayScrews) PrepareFastenerFinish(p);
-            trayMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit"))
-                { name = "RX tray enamel", hideFlags = HideFlags.DontSave };
-            trayMaterial.SetFloat("_Metallic", .35f);
-            trayMaterial.SetFloat("_Smoothness", .54f);
-            trayPitch = Vector2.Max(trayPitch + Vector2.one * .009f, new Vector2(.036f, .029f));
-            float width = TrayColumns * trayPitch.x + .008f;
-            float depth = Mathf.CeilToInt(trayScrews.Count / (float)TrayColumns) * trayPitch.y + .008f;
-            const float lip = .005f;
-            screwTray = new GameObject("RX_ScrewTray").transform;
-            screwTray.SetParent(parkingRoot.transform, false);
-            var steel = new Color(.75f, .79f, .82f);
-            AddTrayVisual("Floor", PrimitiveType.Cube, screwTray, Vector3.up * (TrayBase / 2),
-                new Vector3(width, TrayBase, depth), new Color(.49f, .55f, .59f));
-            foreach (int sign in new[] { -1, 1 })
-            {
-                float midY = TrayBase + lip / 2;
-                AddTrayVisual("LongRim", PrimitiveType.Cube, screwTray,
-                    new Vector3(0, midY, sign * (depth - TrayRim) / 2), new Vector3(width, lip, TrayRim), steel);
-                AddTrayVisual("ShortRim", PrimitiveType.Cube, screwTray,
-                    new Vector3(sign * (width - TrayRim) / 2, midY, 0), new Vector3(TrayRim, lip, depth - 2 * TrayRim), steel);
-            }
-            cycleLamp = AddTrayVisual("CycleLamp", PrimitiveType.Cube, screwTray,
-                new Vector3(0, TrayBase + lip + .0004f, -(depth - TrayRim) / 2),
-                new Vector3(width * .32f, .0008f, .003f), new Color(.12f, .23f, .22f)).GetComponent<Renderer>();
-            lampBlock = new MaterialPropertyBlock();
-            trayShell = screwTray.GetComponentsInChildren<Renderer>();
-        }
-
-        Transform AddTrayVisual(string label, PrimitiveType shape, Transform parent, Vector3 offset, Vector3 size, Color color)
-        {
-            var piece = GameObject.CreatePrimitive(shape);
-            piece.name = label;
-            piece.transform.SetParent(parent, false);
-            piece.transform.localPosition = offset;
-            piece.transform.localScale = size;
-            var collider = piece.GetComponent<Collider>();
-            // Keep the actual floor ray-testable with an explicit layer mask, outside ordinary pointer picking.
-            if (label == "Floor") piece.layer = 2;
-            else
-            {
-                collider.enabled = false;
-                Destroy(collider);
-            }
-            var renderer = piece.GetComponent<Renderer>();
-            renderer.sharedMaterial = trayMaterial;
-            var block = new MaterialPropertyBlock();
-            block.SetColor("_BaseColor", color);
-            block.SetColor("_Color", color);
-            renderer.SetPropertyBlock(block);
-            return piece.transform;
+            trayPitch = Vector2.Max(trayPitch + Vector2.one * .006f, new Vector2(.024f, .025f));
+            BuildBathHardware();
+            seatOffsets = new Vector3[trayScrews.Count];
         }
 
         void SeatTrayScrews()
         {
-            int rows = Mathf.CeilToInt(trayScrews.Count / (float)TrayColumns);
             for (int i = 0; i < trayScrews.Count; i++)
             {
                 var p = trayScrews[i];
@@ -136,9 +86,8 @@ namespace BorderRepair.RepairProps
                 p.parkedRotation = screwTray.rotation * FlatRotation(p, home);
                 p.proxy.rotation = p.parkedRotation;
                 var bounds = VisualBounds(p.visuals);
-                var seat = new Vector3((i % TrayColumns - (TrayColumns - 1) * .5f) * trayPitch.x,
-                    TrayBase, (i / TrayColumns - (rows - 1) * .5f) * trayPitch.y);
-                p.parkedPosition = p.proxy.position + screwTray.TransformPoint(seat) + Vector3.up * bounds.extents.y - bounds.center;
+                seatOffsets[i] = p.proxy.position - bounds.center + Vector3.up * bounds.extents.y;
+                p.parkedPosition = drySeats[i].position + seatOffsets[i];
                 p.proxy.position = p.parkedPosition;
                 p.proxy.gameObject.SetActive(p.removed);
             }
@@ -147,32 +96,18 @@ namespace BorderRepair.RepairProps
         public bool TryStartScrewBath()
         {
             if (!CanStartScrewBath) return false;
-            if (bathBubbles == null)
+            for (int i = 0; i < trayScrews.Count; i++)
             {
-                bathBubbles = new GameObject("PulseBubbles").transform;
-                bathBubbles.SetParent(screwTray, false);
-            }
-            int count = 0;
-            foreach (var p in trayScrews)
-            {
+                var p = trayScrews[i];
                 if (!NeedsBath(p)) continue;
                 bathLoad.Add(p);
-                var bounds = VisualBounds(p.visuals);
-                for (int j = 0; j < 3; j++, count++)
-                {
-                    if (count == bubbles.Count)
-                        bubbles.Add(AddTrayVisual("Bubble", PrimitiveType.Sphere, bathBubbles, Vector3.zero,
-                            Vector3.one * .002f, new Color(.35f, .85f, .8f)));
-                    var bubble = bubbles[count];
-                    var offset = screwTray.rotation * new Vector3((j - 1) * .003f, 0, j == 1 ? .002f : -.002f);
-                    bubble.position = bounds.center + Vector3.up * bounds.extents.y + offset;
-                    bubble.gameObject.SetActive(true);
-                }
+                // Keep the original owner, marker, materials and picking mesh throughout the transfer.
+                p.proxy.SetParent(wetSeats[i], true);
             }
-            for (int i = count; i < bubbles.Count; i++) bubbles[i].gameObject.SetActive(false);
             bathStarted = Time.unscaledTime;
             ScrewBathRunning = true;
             bathBubbles.gameObject.SetActive(true);
+            UpdateBathMotion(0);
             SetCycleLamp(1);
             return true;
         }
@@ -194,13 +129,55 @@ namespace BorderRepair.RepairProps
                 return;
             }
             SetCycleLamp(.55f + .45f * Mathf.Cos(elapsed * Mathf.PI * 3));
-            for (int i = 0; i < bubbles.Count; i++)
+            UpdateBathMotion(elapsed);
+        }
+
+        void UpdateBathMotion(float elapsed)
+        {
+            // Lift out, load the captured batch, immerse, drain, unload, then seat the empty basket.
+            float lift = Ramp(0, .13f) - Ramp(.36f, .56f) + Ramp(1.85f, 2.03f) - Ramp(2.28f, BathSeconds);
+            basket.localPosition = basketDatum + Vector3.up * ((BasketHigh - BasketLow) * lift);
+            float transfer = Ramp(.09f, .36f) - Ramp(2.03f, 2.28f);
+            // Lift vertically before crossing the steel rim, then lower vertically over the assigned seat.
+            float pickup = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, .20f, transfer));
+            float traverse = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.20f, .80f, transfer));
+            float lower = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.80f, 1, transfer));
+            bool immersed = elapsed >= .56f && elapsed < 1.85f;
+            var waterBase = Vector3.up * (TankBase + .0016f);
+            water.localPosition = waterBase + Vector3.up * (immersed ? .0003f * Mathf.Sin(elapsed * 17f) : 0);
+
+            for (int i = 0; i < trayScrews.Count; i++)
             {
-                var bubble = bubbles[i];
-                if (!bubble.gameObject.activeSelf) continue;
-                float pulse = Mathf.Repeat(elapsed * 1.8f + i * .37f, 1);
-                bubble.localScale = Vector3.one * (.0015f + .0035f * Mathf.Sin(Mathf.PI * pulse));
+                var p = trayScrews[i];
+                bool loaded = bathLoad.Contains(p);
+                if (loaded)
+                {
+                    var dry = drySeats[i].position;
+                    var wet = wetSeats[i].position;
+                    var seat = Vector3.Lerp(dry, wet, traverse);
+                    float clearance = Mathf.Max(dry.y, wet.y + BasketBack) + .004f;
+                    seat.y = Mathf.Lerp(Mathf.Lerp(dry.y, clearance, pickup), wet.y, lower);
+                    p.parkedPosition = seat + seatOffsets[i];
+                    p.proxy.position = p.parkedPosition;
+                }
+                for (int j = 0; j < 3; j++)
+                {
+                    int k = i * 3 + j;
+                    var bubble = bubbles[k];
+                    bool show = loaded && immersed;
+                    if (bubble.gameObject.activeSelf != show) bubble.gameObject.SetActive(show);
+                    if (!show) continue;
+                    // Each plume starts beside its actual screw and breaks at the separate water surface.
+                    float phase = Mathf.Repeat((elapsed - .56f) * 1.75f + k * .373f, 1);
+                    var seat = bathBubbles.InverseTransformPoint(wetSeats[i].position);
+                    float angle = j * Mathf.PI * (2f / 3f) + i;
+                    var drift = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.004f + phase * .002f);
+                    seat.y = Mathf.Lerp(seat.y + .0025f, WaterLine - .0005f, phase);
+                    bubble.localPosition = seat + drift;
+                    bubble.localScale = Vector3.one * (.0012f + .0022f * Mathf.Sin(Mathf.PI * phase));
+                }
             }
+            float Ramp(float start, float end) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(start, end, elapsed));
         }
 
         void PrepareFastenerFinish(Part p)
@@ -241,19 +218,33 @@ namespace BorderRepair.RepairProps
                 ReplaceBaseMaterial(finish.visual, finish.instance, finish.authored);
                 Destroy(finish.instance);
             }
-            if (trayMaterial != null) Destroy(trayMaterial);
+            foreach (var asset in bathAssets)
+                if (asset != null) Destroy(asset);
+            bathAssets.Clear();
         }
 
         void SetCycleLamp(float intensity)
         {
-            var color = Color.Lerp(new Color(.12f, .23f, .22f), new Color(.27f, 1f, .83f), intensity);
-            lampBlock.SetColor("_BaseColor", color);
-            cycleLamp.SetPropertyBlock(lampBlock);
+            var color = Color.Lerp(new Color(.34f, .19f, .055f), new Color(1f, .59f, .10f), intensity);
+            indicator.SetColor("_BaseColor", color);
+            indicator.SetColor("_EmissionColor", color * intensity * 1.5f);
         }
 
         void ResetScrewBath()
         {
-            if (ScrewBathRunning && cycleLamp != null) SetCycleLamp(0);
+            if (!ScrewBathRunning) return;
+            if (cycleLamp != null) SetCycleLamp(0);
+            foreach (var p in bathLoad)
+            {
+                if (p.proxy == null) continue;
+                int i = trayScrews.IndexOf(p);
+                p.proxy.SetParent(parkingRoot.transform, true);
+                p.parkedPosition = drySeats[i].position + seatOffsets[i];
+                // Synchronize captures the current position for an interrupted reinstall animation.
+                if (IsRemoved(p.node)) p.proxy.position = p.parkedPosition;
+            }
+            if (basket != null) basket.localPosition = basketDatum;
+            if (water != null) water.localPosition = Vector3.up * (TankBase + .0016f);
             ScrewBathRunning = false;
             bathLoad.Clear();
             if (bathBubbles != null && bathBubbles.gameObject.activeSelf) bathBubbles.gameObject.SetActive(false);

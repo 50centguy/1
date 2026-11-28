@@ -124,6 +124,9 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
             Shot("coat-01-pickup-ui");
             yield return Press(Control<Button>("拿起去涂装"));
             yield return Until(() => Transfer.Carrying && !clinic.ConsoleOpen, "pickup from repair UI");
+            Assert.IsFalse(clinic.Carrying, "intake delivery already finished");
+            Assert.IsTrue(clinic.HandlingWorkItem, "receiver reserves the hands during the booth transfer");
+            yield return TryBedsideCupWhileCarrying();
             var platter = Object.FindFirstObjectByType<B1CornerWorkshop>().Turntable;
             walker.LookAt(platter.bounds.center);
             yield return null;
@@ -154,6 +157,23 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
             compare.RememberMark(Transfer.PaintCamera, targets.sticker, item);
             float viewDelta=Vector3.Angle(compare.localView,receiver.transform.InverseTransformDirection(-Transfer.PaintCamera.transform.forward));
             Assert.That(viewDelta,Is.LessThan(.5f),"benchmark and booth view directions in receiver space");
+            var gun = GameObject.Find("V4 airbrush").transform;
+            var hose = GameObject.Find("Airbrush hose").GetComponent<LineRenderer>();
+            var dock = GameObject.Find("Airbrush dock").transform;
+            Assert.That(gun.GetComponent<MeshRenderer>().sharedMaterial.mainTexture,Is.Not.Null);
+            Vector3 VerifyHose()
+            {
+                var end=hose.GetPosition(hose.positionCount-1);
+                Assert.That(Vector3.Distance(hose.GetPosition(0), GameObject.Find("Air supply").transform.position),Is.LessThan(.001f));
+                Assert.That(Vector3.Distance(end,gun.TransformPoint(new Vector3(-.00133f,-.04317f,0))),Is.LessThan(.001f));
+                Assert.That(Vector3.Distance(gun.position,dock.position),Is.GreaterThan(.015f));
+                return end;
+            }
+            Pointer(targets.start,false); yield return null; yield return null;
+            var hoseStart=VerifyHose();
+            Pointer(targets.end,false); yield return null; yield return null;
+            Assert.That(Vector3.Distance(hoseStart,VerifyHose()),Is.GreaterThan(.002f));
+            Log("[Workbench V4] airbrush visible; booth inlet holds, hose outlet follows nozzle across two surface points.");
             yield return Stroke(targets.start, targets.end);
             yield return Press(Control<Button>("色块_3")); // ochre/yellow stripe inside the field
             yield return Press(Control<Slider>("半径"), .20f);
@@ -165,6 +185,7 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
             yield return Choose("几何标记");
             yield return Press(Control<Slider>("半径"), .52f);
             Assert.AreEqual(CosmeticMode.Decal, cosmetics.Mode);
+            Assert.That(Vector3.Distance(dock.position,gun.position),Is.LessThan(.001f),"spray tool returned to rest");
             yield return Stroke(targets.sticker, targets.sticker);
             var finished = Layers(item);
             int stickerPixels = finished.Sum(p => Changed(sprayed[p.Key], p.Value));
@@ -235,6 +256,38 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
             Assert.IsFalse(Transfer.Carrying || Transfer.AtBooth, state);
             Assert.IsTrue(clinic.ConsoleOpen && bridge.CanInteract, state);
             Log("Pickup rejected by UI and transfer entry point: " + state);
+        }
+
+        IEnumerator TryBedsideCupWhileCarrying()
+        {
+            var corner = Object.FindFirstObjectByType<B1NightShiftBreak>();
+            var cup = corner.Cup.GetComponentInChildren<Collider>();
+            var originalFeet = walker.transform.position;
+            float yaw = walker.Yaw, pitch = walker.Pitch;
+            var besideCup = (corner.Deck.position + corner.Coaster.position) * .5f + new Vector3(-.41f, 0, -.43f);
+            besideCup.y = originalFeet.y;
+            walker.PlaceAt(besideCup, 0);
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftCtrl));
+            try
+            {
+                yield return Until(() => walker.Eye.localPosition.y < 1.2f, "beside the cup at grabbing height");
+                walker.LookAt(cup.bounds.center);
+                yield return null;
+                var ray = Berth04Playable.Current.Join.Eye.ViewportPointToRay(new Vector3(.5f, .5f));
+                Assert.IsTrue(Physics.Raycast(ray, out var hit, walker.Reach, Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore) && hit.collider.transform.IsChildOf(corner.Cup), "cup is within normal grabbing reach");
+                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftCtrl, Key.J));
+                yield return null;
+                yield return null;
+                Assert.IsFalse(corner.CupHeld, "cannot pick up a cup while carrying the receiver");
+                Assert.IsTrue(Transfer.Carrying);
+            }
+            finally
+            {
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                walker.PlaceAt(originalFeet, yaw, pitch);
+            }
+            yield return null;
         }
 
         IEnumerator Walk(Vector3 target)
@@ -498,9 +551,10 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
                 Vector3.ProjectOnPlane(towardsEye,Vector3.up),Vector3.up);
             // The booth eye looks down onto the rear from (0,.32,-1). Match both
             // components in item space, even though the repair camera is on the other wall.
-            float pitch=Mathf.Asin(towardsEye.y)*Mathf.Rad2Deg-Mathf.Atan(.32f)*Mathf.Rad2Deg;
+            float pitch=(Mathf.Asin(towardsEye.y)-Mathf.Asin(Mathf.Clamp(normal.y,-1f,1f))-Mathf.Atan(.32f))*Mathf.Rad2Deg;
             inspector.Rotate(new Vector2(-yaw,pitch));
-            inspector.Zoom(1f);
+            // Use the inspector's normal close-up range so paint details read in the widescreen shot.
+            inspector.Zoom(3f);
             inspector.SnapToTarget();
             yield return null;
             yield return null;
@@ -521,9 +575,8 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
                 Assert.That(Vector3.Distance(match.receiver.position,receiver.position),Is.LessThan(.001f));
                 Assert.That(Quaternion.Angle(match.receiver.rotation,receiver.rotation),Is.LessThan(.15f),"matched receiver pose");
             }
-            float scale=2560f/Mathf.Max(Screen.width,Screen.height);
-            var target=RenderTexture.GetTemporary(Mathf.RoundToInt(Screen.width*scale),
-                Mathf.RoundToInt(Screen.height*scale),24,RenderTextureFormat.ARGB32);
+            // Match both photos on one 16:9 sensor regardless of the editor's dock or batch viewport.
+            var target=RenderTexture.GetTemporary(2560,1440,24,RenderTextureFormat.ARGB32);
             var prior=cam.targetTexture;
             try
             {
@@ -531,6 +584,7 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
                 cam.Render();
                 var rear=cosmetics.Item.Surfaces.Single(s=>s.Renderer.name=="RX_RearCover");
                 var rearRect=ScreenBounds(cam,new[]{rear.Renderer});
+                Log($"Benchmark {(before ? "outbound" : "returned")} game {Screen.width}x{Screen.height}, target {target.width}x{target.height}, aspect {cam.aspect:F5}, vertical FOV {cam.fieldOfView:F2}, eye {eye.position:F4}/{eye.rotation:F4}, receiver {receiver.position:F4}/{receiver.rotation:F4}, rear {rearRect.width:F2}px.");
                 Assert.That(rearRect.width,Is.GreaterThanOrEqualTo(400f),"visible rear cover width in benchmark pixels");
                 if (before)
                 {

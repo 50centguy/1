@@ -137,7 +137,7 @@ namespace BorderRepair.RepairProps.Cosmetics
             {
                 var bounds = workshop.Turntable.bounds;
                 // The thin inset sits 2.5 mm above the turntable mesh.
-                return new Vector3(bounds.center.x, bounds.max.y + .003f, bounds.center.z);
+                return new Vector3(bounds.center.x, bounds.max.y + .003f + workshop.SpraySeatHeight, bounds.center.z);
             }
         }
 
@@ -145,7 +145,7 @@ namespace BorderRepair.RepairProps.Cosmetics
         {
             if (!Carrying || !clinic.CanAimAtWorkSurface || workshop == null || workshop.Turntable == null) return false;
             var area = Phase == TransferPhase.ToBench ? matArea :
-                new Bounds(PlatterTop + Vector3.up * .035f, new Vector3(.36f, .14f, .36f));
+                new Bounds(PlatterTop + Vector3.up * (.035f - workshop.SpraySeatHeight), new Vector3(.36f, .14f, .36f));
             var eye = clinic.WalkingEye;
             var ray = new Ray(eye.position, eye.forward);
             if (!area.IntersectRay(ray, out float distance) || distance > clinic.WalkingReach) return false;
@@ -163,7 +163,9 @@ namespace BorderRepair.RepairProps.Cosmetics
 
             // Parent to the stationary booth, outside the scaled cylinder transform.
             item.transform.SetParent(workshop.PaintBooth, true);
-            yaw = tilt = 0f;
+            // The booth opens toward world -Z. Face the clamped panel toward this station.
+            yaw = 0f;
+            tilt = 0f;
             SeatOnPlatter();
             SetColliders(true);
             if (PaintCamera == null)
@@ -232,10 +234,30 @@ namespace BorderRepair.RepairProps.Cosmetics
         void SeatOnPlatter()
         {
             var t = item.transform;
-            t.rotation = Quaternion.Euler(tilt, yaw, 0f) * benchLocalRotation;
+            t.rotation = workshop.PaintBooth.rotation * Quaternion.Euler(tilt, yaw, 0f);
             var bounds = VisibleBounds();
             t.position += PlatterTop - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
             Physics.SyncTransforms();
+        }
+
+        bool brushRaised;
+        void LateUpdate()
+        {
+            if(workshop==null || owner==null) return;
+            if(AtBooth && owner.Mode==CosmeticMode.Spray && PaintCamera!=null)
+            {
+                var ray=PaintCamera.ScreenPointToRay(BorderRepair.Controls.RepairInput.PointerPosition);
+                if(owner.TryHit(ray,1.25f,null,out var hit))
+                {
+                    workshop.PoseAirbrush(PaintCamera,hit.point);
+                    brushRaised=true;
+                }
+            }
+            else if(brushRaised)
+            {
+                workshop.PoseAirbrush(null,null);
+                brushRaised=false;
+            }
         }
 
         void Update()
@@ -303,7 +325,12 @@ namespace BorderRepair.RepairProps.Cosmetics
             visuals = null;
         }
 
-        void OnDisable() => Finish(true);
+        void OnDisable()
+        {
+            if(brushRaised && workshop!=null) workshop.PoseAirbrush(null,null);
+            brushRaised=false;
+            Finish(true);
+        }
         void OnDestroy()
         {
             if (PaintCamera != null) Destroy(PaintCamera.gameObject);

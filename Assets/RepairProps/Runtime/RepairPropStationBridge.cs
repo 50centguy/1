@@ -107,7 +107,16 @@ namespace BorderRepair.RepairProps
             var clinic = FindFirstObjectByType<BorderRepair.TwoNight.UnifiedClinicDirector>();
             if (Application.isPlaying && clinic != null && clinic.Station == station && clinic.InspectionOnBench)
             {
-                station.Inspector.SetBenchMounted(true);
+                Vector3? seat = null;
+                // Seat the receiver with its service cover facing the worker at this bench.
+                if (flow.Definition.kind == RepairPropKind.Receiver && gameObject.scene.path == RepairBenchV2Runtime.PlayableClinicPath)
+                {
+                    seat = RepairBenchV2Runtime.Current?.GetComponent<B1CornerWorkshop>()?.ReceiverBenchSeat;
+                    var towardsBench = Vector3.ProjectOnPlane(station.Inspector.ViewCamera.transform.forward,Vector3.up);
+                    if (towardsBench.sqrMagnitude > .001f)
+                        station.Inspector.CurrentItem.transform.localRotation = Quaternion.LookRotation(towardsBench,Vector3.up) * Quaternion.Euler(60,0,0);
+                }
+                station.Inspector.SetBenchMounted(true,seat);
                 ReceiverShellCleaning.Apply(this, clinic);
                 BenchPresentation = gameObject.AddComponent<RepairPropBenchPresentation>();
                 BenchPresentation.Initialize(flow, clinic);

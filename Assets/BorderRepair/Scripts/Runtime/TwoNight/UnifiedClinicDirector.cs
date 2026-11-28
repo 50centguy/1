@@ -72,6 +72,8 @@ namespace BorderRepair.TwoNight
         bool itemAway, remoteCloseup;
         /// <summary>手上拿着从收件台接收的物件（还没放到维修台）。</summary>
         public bool Carrying => carried != null;
+        // Includes workpieces in transit to or from another workstation.
+        public bool HandlingWorkItem => Carrying || itemAway;
         public GameObject CarriedItem => carried;
         /// <summary>原型检视台（物件锚点、检视相机、检视灯）已经挪到房间维修台上：在台上修，不再是房间外的黑底舞台。</summary>
         public bool InspectionOnBench => stageOnBench;
@@ -429,7 +431,7 @@ namespace BorderRepair.TwoNight
             if (renderers.Length == 0) return;
             float bottom;
             if (!station.Inspector.TryGetStableSupportBottom(out bottom)) bottom = renderers.Min(r => r.bounds.min.y);
-            float delta = benchTopY + 0.0005f - bottom;
+            float delta = (station.Inspector.BenchSupportY ?? benchTopY) + 0.0005f - bottom;
             if (Mathf.Abs(delta) > 1e-4f) inspectionStage.position += Vector3.up * delta;
         }
 

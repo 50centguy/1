@@ -21,12 +21,14 @@ namespace BorderRepair.RepairProps
             public float length;
             public bool follows;                 // the red probe goes to the pointed spot
             public readonly Vector3[] now = new Vector3[Points], before = new Vector3[Points];
+            public readonly Vector3[] curve = new Vector3[(Points - 1) * 3 + 1];
             public LineRenderer line;
         }
 
         readonly List<Lead> leads = new List<Lead>();
         RepairBenchProp meter;
         Bounds tray;
+        Bounds serviceMat;
         float benchY, trayY;
         Material redMaterial, blackMaterial;
 
@@ -40,6 +42,8 @@ namespace BorderRepair.RepairProps
         public void Initialize(RepairBenchProp tester, Transform bench, float benchTopY, Bounds trayBounds, Material like)
         {
             meter = tester; benchY = benchTopY; tray = trayBounds; trayY = benchTopY + .024f;
+            if (meter.StationaryMeter && RepairBenchV2Runtime.Current != null)
+                serviceMat = RepairBenchV2Runtime.Current.ServiceMatBounds;
             redMaterial = Tint(like, new Color(.50f, .07f, .05f));
             blackMaterial = Tint(like, new Color(.045f, .045f, .05f));
             Add(bench, "Red", .46f, true, redMaterial);
@@ -73,17 +77,30 @@ namespace BorderRepair.RepairProps
             lead.restPosition = probe.position; lead.restRotation = probe.rotation;
             foreach (var c in probe.GetComponentsInChildren<Collider>(true)) c.enabled = false;   // never between the pointer and the work
             for (int i = 0; i < Points; i++)
-                lead.now[i] = lead.before[i] = Vector3.Lerp(jack.position, probe.position, i / (Points - 1f));
+            {
+                float t = i / (Points - 1f);
+                var point = Vector3.Lerp(jack.position, probe.position, t);
+                if (meter.StationaryMeter)
+                {
+                    // Pay the loose loop out onto the bench in front of its sockets before settling.
+                    float bow = Mathf.Sin(t * Mathf.PI);
+                    point += (-meter.transform.forward * .33f + meter.transform.right * (.09f * Mathf.Sin(2f * Mathf.PI * t)))
+                        * (length * bow);
+                    point.y = Mathf.Max(FloorAt(point), point.y - length * .32f * bow);
+                }
+                lead.now[i] = lead.before[i] = point;
+            }
             var host = new GameObject("BenchLead_" + colour);
             host.transform.SetParent(transform, false);
             lead.line = host.AddComponent<LineRenderer>();
-            lead.line.useWorldSpace = true; lead.line.positionCount = Points;
+            lead.line.useWorldSpace = true;
+            lead.line.positionCount = meter.StationaryMeter ? lead.curve.Length : Points;
             lead.line.widthMultiplier = Radius * 2; lead.line.numCapVertices = 2; lead.line.numCornerVertices = 2;
             lead.line.sharedMaterial = material; lead.line.textureMode = LineTextureMode.Stretch;
             lead.line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             leads.Add(lead);
             for (int i = 0; i < 90; i++) Step(lead, 1f / 60f);   // settle before the first frame is seen
-            lead.line.SetPositions(lead.now);
+            Draw(lead);
         }
 
         void LateUpdate()
@@ -95,7 +112,7 @@ namespace BorderRepair.RepairProps
                 if (lead.jack == null || lead.probe == null) continue;
                 PlaceProbe(lead, dt);
                 Step(lead, dt * .5f); Step(lead, dt * .5f);
-                lead.line.SetPositions(lead.now);
+                Draw(lead);
             }
         }
 
@@ -114,7 +131,15 @@ namespace BorderRepair.RepairProps
                 position = spot + Vector3.up * .002f - rotation * Vector3.Scale(scale, lead.tipLocal);
             }
             float k = 1f - Mathf.Exp(-20f * dt);
-            lead.probe.SetPositionAndRotation(Vector3.Lerp(lead.probe.position, position, k), Quaternion.Slerp(lead.probe.rotation, rotation, k));
+            var nextPosition = Vector3.Lerp(lead.probe.position, position, k);
+            var nextRotation = Quaternion.Slerp(lead.probe.rotation, rotation, k);
+            if (meter.StationaryMeter)
+            {
+                // Endpoints also protect the swept needle when it swings from the upright clip to a low contact.
+                var tip = nextPosition + nextRotation * Vector3.Scale(lead.probe.lossyScale, lead.tipLocal);
+                nextPosition.y += Mathf.Max(0, Mathf.Max(FloorAt(nextPosition) - nextPosition.y, FloorAt(tip) - tip.y));
+            }
+            lead.probe.SetPositionAndRotation(nextPosition, nextRotation);
         }
 
         void Step(Lead lead, float dt)
@@ -144,14 +169,44 @@ namespace BorderRepair.RepairProps
                 }
                 for (int i = 1; i < Points - 1; i++)
                 {
-                    float floor = (Inside(now[i]) ? trayY : benchY) + Radius;
+                    float floor = FloorAt(now[i]);
                     if (now[i].y < floor) { now[i].y = floor; before[i] = Vector3.Lerp(before[i], now[i], .5f); }   // rubs on the bench
                 }
             }
             before[0] = now[0] = a; before[Points - 1] = now[Points - 1] = b;
         }
 
-        bool Inside(Vector3 p) => p.x > tray.min.x && p.x < tray.max.x && p.z > tray.min.z && p.z < tray.max.z;
+        float FloorAt(Vector3 p)
+        {
+            float y = Inside(tray, p) ? trayY : benchY;
+            if (serviceMat.size.y > 0 && Inside(serviceMat, p)) y = Mathf.Max(y, serviceMat.max.y);
+            return y + Radius;
+        }
+
+        static bool Inside(Bounds b, Vector3 p) => p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z;
+
+        void Draw(Lead lead)
+        {
+            if (!meter.StationaryMeter) { lead.line.SetPositions(lead.now); return; }
+            // Interpolate the solved rope, keeping the actual jack and probe endpoints pinned.
+            for (int i = 0; i < Points - 1; i++)
+            {
+                var a = lead.now[i];
+                var b = lead.now[i + 1];
+                var m = (b - lead.now[Mathf.Max(0, i - 1)]) * .5f;
+                var n = (lead.now[Mathf.Min(Points - 1, i + 2)] - a) * .5f;
+                lead.curve[i * 3] = a;
+                for (int j = 1; j < 3; j++)
+                {
+                    float t = j / 3f, u = 1f - t;
+                    var point = (1 + 2 * t) * u * u * a + u * u * t * m + (3 - 2 * t) * t * t * b - u * t * t * n;
+                    point.y = Mathf.Max(point.y, FloorAt(point));
+                    lead.curve[i * 3 + j] = point;
+                }
+            }
+            lead.curve[lead.curve.Length - 1] = lead.now[Points - 1];
+            lead.line.SetPositions(lead.curve);
+        }
 
         void OnDestroy()
         {

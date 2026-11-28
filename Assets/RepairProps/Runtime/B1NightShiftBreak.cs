@@ -125,7 +125,7 @@ namespace BorderRepair.RepairProps
         void Update()
         {
             if (clinic == null) clinic = FindFirstObjectByType<UnifiedClinicDirector>();
-            bool roaming = clinic != null && clinic.Initialized && clinic.CanAimAtWorkSurface && !clinic.Carrying &&
+            bool roaming = clinic != null && clinic.Initialized && clinic.CanAimAtWorkSurface && !clinic.HandlingWorkItem &&
                 RepairPropLauncher.Current?.MenuOpen != true && ClinicCallRuntime.Current?.Active != true;
             if (!roaming)
             {

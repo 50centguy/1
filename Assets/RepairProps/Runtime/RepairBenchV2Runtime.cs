@@ -123,9 +123,11 @@ namespace BorderRepair.RepairProps
                 var optics = new GameObject("B1 optical instruments").transform;
                 optics.SetParent(bench.transform, false);
                 ServiceMatBounds = Find(bench.transform, "BV2_Mat").GetComponent<Renderer>().bounds;
+                B1CornerWorkshop.ArrangeServiceDesk(bench.transform, transform, front);
                 optics.gameObject.AddComponent<B1BenchOptics>().Fit(bench.transform, ServiceMatBounds, front, transform);
             }
             SetupProps(front);
+            if (gameObject.scene.path == PlayableClinicPath) WorkbenchToolModels.Install(bench.transform);
             SetupCrt(front);
             SetupFixture(front);
             koi = Find(bench.transform, "BV2_Holo_Koi");
@@ -181,7 +183,7 @@ namespace BorderRepair.RepairProps
             {
                 lamp = new GameObject("BV2_LampLight").AddComponent<Light>();
                 lamp.transform.SetParent(bulb, false);
-                lamp.type = LightType.Spot; lamp.color = new Color(1f, .8f, .55f); lamp.intensity = 2.0f; lamp.range = 2.2f;
+                lamp.type = LightType.Spot; lamp.color = new Color(1f, .8f, .55f); lamp.intensity = gameObject.scene.path == PlayableClinicPath ? .42f : 2.0f; lamp.range = 2.2f;
                 lamp.spotAngle = 80; lamp.innerSpotAngle = 35; lamp.shadows = LightShadows.Hard; lamp.shadowStrength = .55f;
                 var aim = Find(bench.transform, "BV2_Mat");
                 lamp.transform.rotation = Quaternion.LookRotation((aim != null ? aim.position : benchTop.position) - bulb.position, Vector3.up);
