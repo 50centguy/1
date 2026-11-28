@@ -16,6 +16,11 @@ namespace BorderRepair.RepairProps.EditorTools
         [MenuItem("Border Repair/Berth 04/Refresh night clerk bedroom")]
         public static void RefreshNightRest()
         {
+            if (InteriorArtIsRegistered())
+            {
+                Debug.Log("The night-shift dressing is now editable in B1_InteriorArt. Use Open B1 Interior for Editing.");
+                return;
+            }
             var scene = EditorSceneManager.OpenScene(PlayableDistrict);
             var holder = scene.GetRootGameObjects().Single(o => o.name == "District - moved to meet the clinic door").transform;
             var room = holder.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Back room - store and night shift (generated)");

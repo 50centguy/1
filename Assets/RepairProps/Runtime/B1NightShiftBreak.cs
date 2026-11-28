@@ -39,11 +39,12 @@ namespace BorderRepair.RepairProps
 
         static void InstallRoom(Scene scene, LoadSceneMode mode)
         {
-            if (scene.path != Berth04Playable.DistrictScene) return;
+            if (scene.path != Berth04Playable.InteriorArtScene &&
+                (scene.path != Berth04Playable.DistrictScene || Berth04Playable.IsInteriorArtLoaded)) return;
             foreach (var root in scene.GetRootGameObjects())
             foreach (var table in root.GetComponentsInChildren<Transform>(true))
             {
-                if (table.name != "Bedside top") continue;
+                if (table.name != "Bedside top" || !table.gameObject.activeInHierarchy) continue;
                 var host = new GameObject("Night shift listening corner");
                 host.transform.SetParent(table.parent, false);
                 host.AddComponent<B1NightShiftBreak>().Install(table);

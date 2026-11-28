@@ -186,7 +186,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(Vector3.Distance(meter.transform.position, meterHome), Is.LessThan(.001f));
             Assert.That(Vector3.Distance(bench.Leads.Probe(1).position, blackHome), Is.LessThan(.002f));
             Assert.That(Vector3.Distance(bench.Leads.Cable(0).Last(), red.position), Is.LessThan(.005f));
-            Assert.That(manual.PointPinned, Is.True);
+            yield return Until(() => bridge.CanInteract && manual.PointPinned, "the pinned page returns after the measurement settles");
         }
     }
 }

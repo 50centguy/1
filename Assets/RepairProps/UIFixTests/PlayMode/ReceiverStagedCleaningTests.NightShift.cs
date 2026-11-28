@@ -20,15 +20,15 @@ namespace BorderRepair.RepairProps.UI.Tests
         [UnityTest, Timeout(180000)]
         public IEnumerator FirstPerson_UsesDeckAndMugOutsideRepair()
         {
-            var district = SceneManager.GetSceneByPath(Berth04Playable.DistrictScene);
-            Assert.That(district.isLoaded, Is.True);
+            var interior = SceneManager.GetSceneByPath(Berth04Playable.InteriorArtScene);
+            Assert.That(interior.isLoaded, Is.True);
             var corner = Object.FindObjectsByType<B1NightShiftBreak>(FindObjectsSortMode.None)
-                .Single(c => c.gameObject.scene == district);
+                .Single(c => c.gameObject.scene == interior);
             var top = Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None)
-                .Single(r => r.gameObject.scene == district && r.name == "Bedside top").bounds;
+                .Single(r => r.gameObject.scene == interior && r.name == "Bedside top").bounds;
             foreach (var prop in new[] { corner.Deck, corner.Cup, corner.Coaster })
             {
-                Assert.That(prop.gameObject.scene, Is.EqualTo(district), prop.name);
+                Assert.That(prop.gameObject.scene, Is.EqualTo(interior), prop.name);
                 Assert.That(prop.position.x, Is.InRange(top.min.x, top.max.x), prop.name);
                 Assert.That(prop.position.z, Is.InRange(top.min.z, top.max.z), prop.name);
                 Assert.That(prop.position.y, Is.EqualTo(top.max.y).Within(.08f), prop.name);

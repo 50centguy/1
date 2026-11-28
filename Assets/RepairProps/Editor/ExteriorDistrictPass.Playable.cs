@@ -35,6 +35,9 @@ namespace BorderRepair.RepairProps.EditorTools
         [MenuItem("Border Repair/Berth 04/Build playable scene (clinic in the district)")]
         public static void BuildPlayable()
         {
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            if (System.IO.File.Exists(Berth04Playable.InteriorArtScene) && !InteriorArtIsRegistered())
+                throw new System.InvalidOperationException("Enable B1_InteriorArt in the build scene list before rebuilding.");
             log = new StringBuilder();
             mats.Clear(); meshCount = 0;
             Directory.CreateDirectory(PlayableDir);
@@ -119,6 +122,7 @@ namespace BorderRepair.RepairProps.EditorTools
             }
             finally { dressingFreshDistrict = false; log = buildLog; }
 
+            KeepAuthoredInterior();
             BuildPlayableClinic();
             var entry = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             new GameObject("Berth 04 playable - loads the clinic, then the district").AddComponent<Berth04Playable>();

@@ -40,6 +40,8 @@ namespace BorderRepair.RepairProps
         readonly List<RepairBenchProp> props = new List<RepairBenchProp>();
         GameObject bench;
         Transform benchTop;
+        Vector3 benchFront;
+        bool placementCompleted;
         Light lamp;
         Text crt;
         float nextCrt;
@@ -126,6 +128,7 @@ namespace BorderRepair.RepairProps
                 B1CornerWorkshop.ArrangeServiceDesk(bench.transform, transform, front);
                 optics.gameObject.AddComponent<B1BenchOptics>().Fit(bench.transform, ServiceMatBounds, front, transform);
             }
+            benchFront = front;
             SetupProps(front);
             if (gameObject.scene.path == PlayableClinicPath) WorkbenchToolModels.Install(bench.transform);
             SetupCrt(front);
@@ -135,12 +138,11 @@ namespace BorderRepair.RepairProps
             catArm = Find(bench.transform, "BV2_LuckyCat_Arm");
             if (koi != null && puck != null) { koiRest = koi.rotation; koiOffset = koi.position - puck.position; }
             if (catArm != null) { catRest = catArm.localRotation; catAxis = Quaternion.Inverse(catArm.rotation) * Vector3.Cross(Vector3.up, front).normalized; }
-            SetupLeads();
             if (string.Equals(gameObject.scene.path, PlayableClinicPath, StringComparison.OrdinalIgnoreCase))
                 gameObject.AddComponent<B1CornerWorkshop>().Build(bench.transform, hidden);
-            StaticRenderers = V2StaticBatch.Combine(bench, t => t.GetComponent<RepairBenchProp>() != null
-                || t.name.StartsWith("BV2_Tool_Meter_Probe", StringComparison.Ordinal)
-                || t.name.StartsWith("BV2_Fixture_Needle", StringComparison.Ordinal) || t == koi || t == catArm);
+            // Finish only once authored tool poses are available. Static batching bakes the loupe cradle.
+            if (gameObject.scene.path != PlayableClinicPath || Berth04Playable.Current == null)
+                CompleteB1Placement(default);
             // The work order's service manual: a printed copy on the B1 bench, the same reader behind the visor button.
             if (string.Equals(gameObject.scene.path, PlayableClinicPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -148,6 +150,30 @@ namespace BorderRepair.RepairProps
                 if (Manual.Install(reference.position, front)) props.Add(Manual.DeskProp);
                 else { Destroy(Manual); Manual = null; }
             }
+        }
+
+        internal void CompleteB1Placement(Scene art)
+        {
+            if (!bench || placementCompleted) return;
+            placementCompleted = true;
+            if (art.isLoaded)
+            {
+                var rests = art.GetRootGameObjects()
+                    .Select(root => root.GetComponentInChildren<B1BenchToolRestPoints>())
+                    .FirstOrDefault(points => points != null);
+                if (rests != null)
+                    foreach (var prop in props)
+                    {
+                        if (prop.Kind != RepairBenchPropKind.Tool || !rests.TryGetPose(prop.name, out var pose)) continue;
+                        var assembly = prop.CradledLoupe ? prop.transform.parent : prop.transform;
+                        assembly.SetPositionAndRotation(pose.position, pose.rotation);
+                        prop.Initialize(benchFront);
+                    }
+            }
+            SetupLeads();
+            StaticRenderers = V2StaticBatch.Combine(bench, t => t.GetComponent<RepairBenchProp>() != null
+                || t.name.StartsWith("BV2_Tool_Meter_Probe", StringComparison.Ordinal)
+                || t.name.StartsWith("BV2_Fixture_Needle", StringComparison.Ordinal) || t == koi || t == catArm);
         }
 
         void HideOldBench()

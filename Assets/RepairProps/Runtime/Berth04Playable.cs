@@ -16,6 +16,7 @@ namespace BorderRepair.RepairProps
         public const string ClinicScene = "Assets/RepairProps/Scenes/RepairProps_Clinic.unity";
         /// <summary>The copy of the clinic with its stations moved into the B1 (ExteriorDistrictPass.BuildPlayable).</summary>
         public const string PlayableClinicScene = RepairBenchV2Runtime.PlayableClinicPath;
+        public const string InteriorArtScene = "Assets/RepairProps/Scenes/B1_InteriorArt.unity";
         public const string DistrictScene = "Assets/RepairProps/Scenes/Berth04_Playable_District.unity";
 
         /// <summary>The clinic's tutorial starts from an AfterSceneLoad hook that saw this entry scene instead of the
@@ -49,6 +50,15 @@ namespace BorderRepair.RepairProps
             // The loader belongs to this visit. Leaving the clinic releases its singleton and join.
             SceneManager.MoveGameObjectToScene(gameObject, clinic);
             if (StartTutorial && BorderRepair.TwoNight.TwoNightRun.Current?.phase != BorderRepair.TwoNight.TwoNightPhase.Night2Open && !UnityEngine.XR.XRSettings.isDeviceActive) ClinicTutorialRuntime.Begin();
+            var art = SceneManager.GetSceneByPath(InteriorArtScene);
+            if (!art.isLoaded && SceneUtility.GetBuildIndexByScenePath(InteriorArtScene) >= 0)
+            {
+                yield return LoadScene(InteriorArtScene, LoadSceneMode.Additive);
+                art = SceneManager.GetSceneByPath(InteriorArtScene);
+            }
+            if (RepairBenchV2Runtime.Current is { } bench && bench.gameObject.scene == clinic)
+                bench.CompleteB1Placement(art);
+
             yield return LoadScene(DistrictScene, LoadSceneMode.Additive);
             var district = SceneManager.GetSceneByPath(DistrictScene);
             if (!clinic.isLoaded || !district.isLoaded)
@@ -67,6 +77,8 @@ namespace BorderRepair.RepairProps
             host.AddComponent<Berth04Snow>().Bind(district, Join);
             Ready = true;
         }
+
+        public static bool IsInteriorArtLoaded => SceneManager.GetSceneByPath(InteriorArtScene).isLoaded;
 
         static AsyncOperation LoadScene(string path, LoadSceneMode mode)
         {
