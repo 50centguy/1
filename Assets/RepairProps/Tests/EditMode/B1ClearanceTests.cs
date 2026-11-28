@@ -9,6 +9,8 @@ namespace BorderRepair.RepairProps.Tests
     // ExteriorDistrictPass.PlayableClearances): the waiting bench, the water dispenser and the drip bucket, the sill cabinet's mug and CRT,
     // the downstand beams and the surgery gantry's ring (taken from the district's switched-off copy of the clinic's assets);
     // and the string of festive bulbs, which ran through the receiving counter's wall cabinet, taken out.
+    // The authored B1 scene (B1_InteriorArt) now holds part of the room (the water dispenser, the chairs' solid, the beams,
+    // three of the fiddles), so both are opened, as the game loads them.
     public sealed class B1ClearanceTests
     {
         const string District = "Assets/RepairProps/Scenes/Berth04_Playable_District.unity";
@@ -17,8 +19,10 @@ namespace BorderRepair.RepairProps.Tests
         [OneTimeSetUp]
         public void Open()
         {
-            var scene = EditorSceneManager.OpenScene(District, OpenSceneMode.Single);
-            all = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Transform>(true)).ToArray();
+            var scenes = new[] { EditorSceneManager.OpenScene(District, OpenSceneMode.Single) }.ToList();
+            if (System.IO.File.Exists(Berth04Playable.InteriorArtScene))
+                scenes.Add(EditorSceneManager.OpenScene(Berth04Playable.InteriorArtScene, OpenSceneMode.Additive));
+            all = scenes.SelectMany(s => s.GetRootGameObjects()).SelectMany(r => r.GetComponentsInChildren<Transform>(true)).ToArray();
         }
 
         [OneTimeTearDown]

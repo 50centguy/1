@@ -21,6 +21,9 @@ namespace BorderRepair.RepairProps.EditorTools
     //     beam pass never had it among the things it looked round. The beam now stops in the bay's partition, which carries
     //     it. Nowhere else on that side of the room is free for a whole beam: the bench's task light hangs just west of the
     //     ring's circle.
+    // The authored B1 scene (B1_InteriorArt, see AuthoredInterior) now holds part of the room: the water dispenser, the
+    // chairs' solid, the beams and the B1 kit, three of the fiddles. ApplyB1Clearances opens it beside the district, looks
+    // through both and saves the ones it changed.
     public static partial class ExteriorDistrictPass
     {
         // Where the B1 cyber pass stands the CRT on the sill cabinet (x of the set's origin; the mug stands west of it, the radio east).
@@ -32,9 +35,13 @@ namespace BorderRepair.RepairProps.EditorTools
             var scene = EditorSceneManager.OpenScene(PlayableDistrict, OpenSceneMode.Single);
             var holder = scene.GetRootGameObjects().Select(g => g.transform).FirstOrDefault(t => t.name.StartsWith("District - moved to meet the clinic door"));
             if (holder == null) { Debug.LogError("[Exterior] no district holder in " + PlayableDistrict); return; }
+            var art = System.IO.File.Exists(Berth04Playable.InteriorArtScene) ? EditorSceneManager.OpenScene(Berth04Playable.InteriorArtScene, OpenSceneMode.Additive) : default;
+            var roots = new[] { holder }.Concat(art.IsValid() ? art.GetRootGameObjects().Select(g => g.transform) : Enumerable.Empty<Transform>()).ToArray();
+            var touched = new System.Collections.Generic.HashSet<UnityEngine.SceneManagement.Scene>();
             var report = new StringBuilder();
-            var all = holder.GetComponentsInChildren<Transform>(true);
+            var all = roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true)).ToArray();
             Transform Named(string name) => all.FirstOrDefault(t => t.name == name && B1Room.Contains(BoundsOf(t).center));
+            T[] Every<T>() where T : Component => roots.SelectMany(r => r.GetComponentsInChildren<T>(true)).ToArray();
 
             // the bench, and what rides on it (the newspaper and its fiddle keep their place on the seat)
             var bench = all.FirstOrDefault(t => t.name == "Bench2 (kit)" && t.parent != null && t.parent.name == "B1 - waiting bench and cartons");
@@ -45,10 +52,13 @@ namespace BorderRepair.RepairProps.EditorTools
                 if (FitBench(bench, water, Named("Drip bucket"), out var what))
                 {
                     var map = bench.localToWorldMatrix * before.inverse;
+                    touched.Add(bench.gameObject.scene);
                     var riders = new[] { bench.parent.Find(NewsProp) }
-                        .Concat(holder.GetComponentsInChildren<B1Fiddle>(true).Where(f => f.kind == B1FiddleKind.Newspaper).Select(f => f.transform));
-                    foreach (var t in riders.Where(t => t != null)) Shift(t, map.MultiplyPoint3x4(t.position) - t.position);
-                    SolidAlong(SolidOf(holder, "Waiting chairs - three linked"), KitBounds(bench.gameObject));
+                        .Concat(Every<B1Fiddle>().Where(f => f.kind == B1FiddleKind.Newspaper).Select(f => f.transform));
+                    foreach (var t in riders.Where(t => t != null)) { Shift(t, map.MultiplyPoint3x4(t.position) - t.position); touched.Add(t.gameObject.scene); }
+                    var solid = Every<Collider>().Select(c => c.transform).FirstOrDefault(t => t.name == "Solid - Waiting chairs - three linked");
+                    SolidAlong(solid, KitBounds(bench.gameObject));
+                    if (solid != null) touched.Add(solid.gameObject.scene);
                     report.Append("bench ").Append(what).Append("; the newspaper, its fiddle and the chairs' solid with it\n");
                 }
                 else report.Append("bench: between the water dispenser and the drip bucket\n");
@@ -62,17 +72,23 @@ namespace BorderRepair.RepairProps.EditorTools
             {
                 // the cyber pass puts the casing's middle 2 cm behind the set's origin, turned 18 degrees
                 float dx = SillCrtX - (casing.bounds.center.x - (Quaternion.Euler(0, -18, 0) * new Vector3(0, 0, .02f)).x);
-                if (Mathf.Abs(dx) > .005f) { Shift(crt, Vector3.right * dx); report.Append("CRT moved ").Append(dx.ToString("F3")).Append(" m east\n"); }
+                if (Mathf.Abs(dx) > .005f) { Shift(crt, Vector3.right * dx); touched.Add(crt.gameObject.scene); report.Append("CRT moved ").Append(dx.ToString("F3")).Append(" m east\n"); }
                 else report.Append("CRT: in place\n");
             }
             else report.Append("CRT: not found\n");
 
             // the festive bulbs, out
-            report.Append(DropFestiveBulbs(holder)).Append('\n');
+            foreach (var root in roots)
+            {
+                var gone = DropFestiveBulbs(root);
+                if (!gone.EndsWith("none")) touched.Add(root.gameObject.scene);
+                report.Append(root.name).Append(": ").Append(gone).Append('\n');
+            }
 
-            // the beams, off the ring: one over the surgery bay stops at the bay's partition
-            var kit = holder.Cast<Transform>().FirstOrDefault(t => t.name.StartsWith(B1KitRoot));
-            var shell = holder.GetComponentsInChildren<Renderer>(true).Where(r => B1Room.Contains(r.bounds.center) && !UnderKit(r.transform, B1KitRoot)).ToList();
+            // the beams, off the ring: one over the surgery bay stops at the bay's partition (the B1 kit is the district's
+            // child, or sits somewhere in the authored scene)
+            var kit = all.FirstOrDefault(t => t.name.StartsWith(B1KitRoot) && (t.parent == holder || !t.IsChildOf(holder)) && t.Cast<Transform>().Any(c => c.name == "Downstand beam, cast concrete"));
+            var shell = Every<Renderer>().Where(r => B1Room.Contains(r.bounds.center) && !UnderKit(r.transform, B1KitRoot)).ToList();
             var ceiling = shell.FirstOrDefault(r => r.name == "Ceiling");
             var partition = shell.FirstOrDefault(r => r.name == "Surgery privacy partition");
             var ring = ceiling != null ? SurgeryRingFootprint(holder, ceiling.bounds.min.y) : null;
@@ -85,12 +101,17 @@ namespace BorderRepair.RepairProps.EditorTools
                     if (cut == null) { report.Append("beam at z ").Append(b.center.z.ToString("F2")).Append(" crosses the ring, no partition to stop at\n"); continue; }
                     beam.position = cut.Value.center;
                     beam.localScale = cut.Value.size;
+                    touched.Add(beam.gameObject.scene);
                     report.Append("beam at z ").Append(b.center.z.ToString("F2")).Append(" now ends at x ").Append(cut.Value.max.x.ToString("F2")).Append(", in the surgery bay partition\n");
                 }
             else report.Append("beams: ").Append(kit == null ? "no B1 kit" : "no gantry ring in the district's clinic assets").Append('\n');
 
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
+            foreach (var s in touched)
+            {
+                EditorSceneManager.MarkSceneDirty(s);
+                EditorSceneManager.SaveScene(s);
+            }
+            report.Append(touched.Count == 0 ? "nothing to save" : "saved " + string.Join(", ", touched.Select(s => s.path))).Append('\n');
             Debug.Log("[Exterior] B1 clearances\n" + report);
         }
 
