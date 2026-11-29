@@ -66,6 +66,19 @@ namespace BorderRepair.RepairProps.UI.Tests
             var root = UnityEngine.Object.FindFirstObjectByType<B1BedsideFixtures>();
             Assert.That(root,Is.Not.Null);
             var walker = Berth04Playable.Current.Join.Walker;
+            Assert.That(root.GetComponentsInChildren<Light>(true),Is.Empty,"bay dressing uses the original clinic lighting");
+            foreach (var name in new[] {"teal-tile","painted-plaster"})
+            {
+                var panels = root.GetComponentsInChildren<MeshRenderer>().Where(r => r.name == name).ToArray();
+                Assert.That(panels.Length,Is.EqualTo(3),name);
+                foreach (var panel in panels)
+                {
+                    var mat = panel.sharedMaterial;
+                    Assert.That(mat.IsKeywordEnabled("_NORMALMAP") && mat.GetTexture("_BumpMap") != null,Is.True,name);
+                    Assert.That(mat.IsKeywordEnabled("_METALLICSPECGLOSSMAP") && mat.GetTexture("_MetallicGlossMap") != null,Is.True,name);
+                    Assert.That(mat.GetTexture("_OcclusionMap"),Is.SameAs(mat.GetTexture("_MetallicGlossMap")),name);
+                }
+            }
             ClinicTutorialRuntime.Current?.Skip();
             var folder = Environment.GetEnvironmentVariable("BORDER_REPAIR_CYBER_SHOTS");
             using var view = new UiTestGameView();
@@ -111,6 +124,14 @@ namespace BorderRepair.RepairProps.UI.Tests
                 yield return null;
                 walker.LookAt(bounds.center);
                 yield return view.Capture(Path.Combine(folder,id+"-detail.png"));
+            }
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                walker.PlaceAt(new Vector3(3.13f,.05f,1.89f),0);
+                yield return null;
+                yield return null;
+                walker.LookAt(new Vector3(3.19f,1.13f,2.60f));
+                yield return view.Capture(Path.Combine(folder,"05-wall-finish-detail.png"));
             }
             var curtain = GameObject.Find("Tied theatre curtain");
             Assert.That(curtain,Is.Not.Null);

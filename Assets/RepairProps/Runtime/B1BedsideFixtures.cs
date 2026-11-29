@@ -94,14 +94,6 @@ namespace BorderRepair.RepairProps
             Transparent(floorMark);
             Panel("Worn floor marks", cartPos+new Vector3(.32f,.004f,.40f),Quaternion.Euler(90,0,0),
                 new Vector2(.76f,.56f), Vector2.one, floorMark);
-            var light = new GameObject("Cabinet task light");
-            light.transform.SetParent(transform);
-            light.transform.position = new Vector3(side.min.x-.62f,1.43f,railZ+.32f);
-            var source = light.AddComponent<Light>();
-            source.type = LightType.Point;
-            source.color = new Color(1f,.83f,.64f);
-            source.range = 2.55f;
-            source.intensity = .54f;
             patient = SurgeryPatientRuntime.Current;
             procedure = SurgeryProcedureRuntime.Current;
             if (patient != null) patient.PhaseChanged += PhaseChanged;
@@ -176,14 +168,16 @@ namespace BorderRepair.RepairProps
             Vector3 face = bounds.center + normal*(offset+.002f);
             float split = 1.12f;
             var rotation = Quaternion.LookRotation(-normal);
-            void Finish(string name, float bottom, float top, float repeat, float smoothness)
+            void Finish(string name, float bottom, float top, float repeat)
             {
                 var size = new Vector2(width,top-bottom);
                 Vector3 center = new Vector3(face.x,bounds.min.y+(bottom+top)*.5f,face.z);
-                Panel(name,center,rotation,size,size/repeat,MakeMaterial(name,"Universal Render Pipeline/Lit",smoothness));
+                var material = Resources.Load<Material>(Folder + name + "-wall");
+                if (material == null) { Debug.LogError("Missing B1 wall material " + name, this); return; }
+                Panel(name,center,rotation,size,size/repeat,material);
             }
-            Finish("teal-tile",0,split,1.04f,.48f);
-            Finish("painted-plaster",split,bounds.size.y,1.38f,.15f);
+            Finish("teal-tile",0,split,1.04f);
+            Finish("painted-plaster",split,bounds.size.y,1.38f);
         }
 
         void DressCurtain(Renderer original)
@@ -220,9 +214,14 @@ namespace BorderRepair.RepairProps
             panel.transform.localScale = new Vector3(size.x,size.y,1);
             var mesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
             panel.AddComponent<MeshFilter>().sharedMesh = mesh;
-            mat.mainTextureScale = repeat;
             var renderer = panel.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = mat;
+            if (repeat != Vector2.one)
+            {
+                var properties = new MaterialPropertyBlock();
+                properties.SetVector("_BaseMap_ST", new Vector4(repeat.x,repeat.y,0,0));
+                renderer.SetPropertyBlock(properties);
+            }
             renderer.shadowCastingMode = ShadowCastingMode.Off;
         }
 
@@ -262,4 +261,3 @@ namespace BorderRepair.RepairProps
         }
     }
 }
-
