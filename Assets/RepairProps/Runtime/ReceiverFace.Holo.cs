@@ -222,7 +222,9 @@ namespace BorderRepair.RepairProps
                     }
                     break;
                 case 1:
-                    HSet("约定呼叫", "2/3 呼叫", ReceiverIntake.CallTime, "每日一次  原频段 07-B", "原时段已保留");
+                    if (ShowsOriginalRecord)
+                        HSet(ReceiverIntake.ChannelLabel, "2/3 只读", ReceiverIntake.CallTime, ReceiverIntake.ScheduleLabel, ReceiverIntake.LastSignal);
+                    else HSet("约定呼叫", "2/3 呼叫", ReceiverIntake.CallTime, "每日一次  原频段 07-B", "原时段已保留");
                     break;
                 default:
                     UpdateRebootLines();

@@ -52,7 +52,8 @@ namespace BorderRepair.RepairProps
         const int MaxChoices = 4;
         const float CardHeight = 206, ChoiceRow = 30;
         float modeAt, lineAt, lineHold, sceneStart, lastHangup;
-        float surgeryPausedAt = -1f;
+        float pausedAt = -1f;
+        bool SceneDialogueBlocked => SurgeryCloseupRuntime.B1Open || clinic?.Counter?.DeliveryDialogueActive == true;
         UnifiedClinicDirector clinic;
         Font font, mono, kana;
         Canvas canvas;
@@ -187,7 +188,7 @@ namespace BorderRepair.RepairProps
         public bool Begin(string id, bool force = false)
         {
             var next = Find(id);
-            if (SurgeryCloseupRuntime.B1Open || next == null || mode != Mode.Idle || (!force && played.Contains(id))) return false;
+            if (SceneDialogueBlocked || next == null || mode != Mode.Idle || (!force && played.Contains(id))) return false;
             played.Add(id);
             call = next; mode = Mode.Ringing; modeAt = Time.unscaledTime;
             runner = new DialogueRunner(call, new World(this), SetFlag);
@@ -202,7 +203,7 @@ namespace BorderRepair.RepairProps
 
         public void Pickup()
         {
-            if (mode != Mode.Ringing || SurgeryCloseupRuntime.B1Open) return;
+            if (mode != Mode.Ringing || SceneDialogueBlocked) return;
             mode = Mode.Talking; modeAt = Time.unscaledTime;
             if (audioSource != null) { audioSource.Stop(); audioSource.loop = false; audioSource.PlayOneShot(blip); }
             Advance();
@@ -215,7 +216,7 @@ namespace BorderRepair.RepairProps
 
         public void Advance()
         {
-            if (mode != Mode.Talking || Choosing) return;
+            if (mode != Mode.Talking || Choosing || SceneDialogueBlocked) return;
             if (!runner.Advance()) { mode = Mode.Ending; modeAt = Time.unscaledTime; ShowChoices(); if (audioSource != null) audioSource.PlayOneShot(blip, .7f); return; }
             var current = runner.Line;
             // A choice-only line (no text) keeps the previous subtitle up while the replies wait.
@@ -226,7 +227,7 @@ namespace BorderRepair.RepairProps
         /// <summary>Picks reply i (0-based): the player says it, then the call follows where it leads.</summary>
         public void Choose(int i)
         {
-            if (!Choosing || SurgeryCloseupRuntime.B1Open) return;
+            if (!Choosing || SceneDialogueBlocked) return;
             var choice = runner.Choose(i);
             if (choice == null) return;
             ShowChoices();
@@ -271,22 +272,22 @@ namespace BorderRepair.RepairProps
         {
             if (TwoNightRun.Current != playedFor) { playedFor = TwoNightRun.Current; played.Clear(); flags.Clear(); }
             float now = Time.unscaledTime;
-            if (SurgeryCloseupRuntime.B1Open)
+            if (SceneDialogueBlocked)
             {
-                if (surgeryPausedAt < 0f)
+                if (pausedAt < 0f)
                 {
-                    surgeryPausedAt = now;
+                    pausedAt = now;
                     card.gameObject.SetActive(false);
                     audioSource.Pause();
                 }
                 return;
             }
-            if (surgeryPausedAt >= 0f)
+            if (pausedAt >= 0f)
             {
-                float paused = now - surgeryPausedAt;
+                float paused = now - pausedAt;
                 modeAt += paused;
                 lineAt += paused;
-                surgeryPausedAt = -1f;
+                pausedAt = -1f;
                 card.gameObject.SetActive(Active);
                 audioSource.UnPause();
             }

@@ -16,6 +16,7 @@ namespace BorderRepair.RepairProps
         Quaternion trayRotation;
         float halfWidth, frontDepth, elapsed;
         Vector3[] exit;
+        ReceiverDeliveryBeat story;
         bool departing;
 
         internal void Prepare(ClinicNpc actor, Transform receiver, Renderer shell, UnifiedClinicDirector clinic, Vector3 forward)
@@ -36,22 +37,28 @@ namespace BorderRepair.RepairProps
             trayCenter = item.TransformPoint(centerLocal);
         }
 
-        internal void Claim(Vector3[] route)
+        internal void Claim(Vector3[] route, TwoNightCounterDirector counter)
         {
             exit = route;
             item.SetParent(transform.parent, true);
             foreach (var collider in item.GetComponentsInChildren<Collider>()) collider.enabled = false;
+            var face = item.GetComponent<ReceiverFace>();
+            if (counter != null && face?.ShowsOriginalRecord == true)
+                story = new ReceiverDeliveryBeat(npc, counter, face);
         }
 
         void LateUpdate()
         {
-            if (exit == null || item == null) return;
+            if (exit == null) return;
+            if (item == null) { story?.Finish(); return; }
+            bool atCounter = !npc.Walking && GetComponent<RinWaitingSeat>() == null;
+            if (story?.HoldWhilePlaying(atCounter) == true) return;
             if (departing)
             {
                 if (!npc.Walking) Destroy(gameObject);
                 return;
             }
-            if (npc.Walking || GetComponent<RinWaitingSeat>() != null) return;
+            if (!atCounter) return;
             if (arm == null) arm = new RinReceiverHandoff.RightArm(GetComponentsInChildren<Transform>());
             elapsed += Time.deltaTime;
             if (!item.gameObject.activeSelf)
@@ -94,6 +101,8 @@ namespace BorderRepair.RepairProps
         }
 
         float Ramp(float begin, float end) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(begin, end, elapsed));
+
+        void OnDisable() => story?.Finish();
 
         void OnDestroy()
         {

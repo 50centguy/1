@@ -112,7 +112,9 @@ namespace BorderRepair.RepairProps
             if (customer.NpcName != "Rin") return;
             var collection = PrepareCollection(item);
             if (collection == null) return;
-            collection.Claim(Approach.Reverse().Concat(new[] { Entrance, Entrance + Vector3.back * 1.45f }).ToArray());
+            var trade = clinic.State.ActiveTrade;
+            var dialogue = trade != null && trade.queueIndex == 0 && !trade.returnedUnpaid ? clinic.Counter : null;
+            collection.Claim(Approach.Reverse().Concat(new[] { Entrance, Entrance + Vector3.back * 1.45f }).ToArray(), dialogue);
             collecting = customer;
             // The departing actor owns the item now. The next order can use the receive pad.
             customer = null;

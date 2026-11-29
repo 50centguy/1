@@ -237,6 +237,7 @@ namespace BorderRepair.TwoNight
         public bool Interact(ClinicTradeAction action)
         {
             if (!Initialized || itemAway) return false;
+            if (counter.DeliveryDialogueActive) return Refuse("正在交件，请稍等。");
             if (State.phase != TwoNightPhase.Night1Counter) return Refuse("没有待接收的下一单。七号是内部工单。");
             switch (action)
             {
@@ -282,7 +283,10 @@ namespace BorderRepair.TwoNight
                         ItemDelivered?.Invoke(station.Session.CurrentCase.caseId, delivered);
                         if (delivered.transform.parent == deliveryAnchor) Destroy(delivered);
                     }
-                    if (State.phase == TwoNightPhase.Night1Ledger) counter.DeliveryCompleted();
+                    if (State.phase == TwoNightPhase.Night1Ledger)
+                    {
+                        if (!counter.DeliveryDialogueActive) counter.DeliveryCompleted();
+                    }
                     else CreatePendingPreview();
                     RefreshStatus();
                     return true;
@@ -303,6 +307,7 @@ namespace BorderRepair.TwoNight
         {
             if (!Initialized || State == null) return "还在准备。";
             if (itemAway) return "请先将手上的工件送回维修台。";
+            if (counter.DeliveryDialogueActive) return "正在交件，请稍等。";
             if (State.phase != TwoNightPhase.Night1Counter) return "没有待接收的下一单。七号是内部工单。";
             switch (action)
             {
@@ -479,7 +484,8 @@ namespace BorderRepair.TwoNight
 
         public enum PadLamp { Off, On, Blink }
         /// <summary>收件台：有物件等着接收 = 亮；交件台：修好 / 待退回的物件等着交出 = 闪；其余熄灭。</summary>
-        public PadLamp ReceiveLampState => State != null && State.phase == TwoNightPhase.Night1Counter && HasPendingCase && carried == null ? PadLamp.On : PadLamp.Off;
+        public PadLamp ReceiveLampState => State != null && State.phase == TwoNightPhase.Night1Counter && HasPendingCase && carried == null &&
+            counter?.DeliveryDialogueActive != true ? PadLamp.On : PadLamp.Off;
         public PadLamp DeliverLampState => State != null && State.phase == TwoNightPhase.Night1Counter &&
             (TradeState == ClinicTradeState.ReadyForDelivery || TradeState == ClinicTradeState.ReadyForReturn) ? PadLamp.Blink : PadLamp.Off;
 

@@ -598,6 +598,14 @@ namespace BorderRepair.RepairProps
         {
             if (bridge == null || bridge.Flow == null || bridge.Flow.Definition == null) return "BRS-07 DIAG\n> 待机 · 无工件\n> 收件后上台连接\n> 点屏幕 · 配件采购";
             var flow = bridge.Flow;
+            if (bridge.Face?.OriginalRecordVisible == true)
+            {
+                var identity = flow.Definition.FindTest("identity");
+                var check = identity == null ? RepairPropTestStatus.NotRun : RepairPropWorkflowStatus.TestStatus(flow, identity, bridge.TestJournal);
+                string stamp = check == RepairPropTestStatus.Passed || check == RepairPropTestStatus.Normal ? "[ OK ]" : "[ -- ]";
+                return $"原调谐记录  ·  只读\n{ReceiverIntake.ChannelLabel}\n{ReceiverIntake.ScheduleLabel}  {ReceiverIntake.CallTime}\n" +
+                    $"{ReceiverIntake.LastSignal}\n{stamp} 原记录身份核对\n> 点屏幕 · 配件采购";
+            }
             var lines = new List<string> { "BRS-07 DIAG  " + RepairPropText.Item(flow.Definition.kind), "> 阶段 " + RepairPropWorkflowStatus.Label(RepairPropWorkflowStatus.Phase(flow)) };
             foreach (var test in flow.Definition.tests)
             {

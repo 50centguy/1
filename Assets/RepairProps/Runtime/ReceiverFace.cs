@@ -23,7 +23,7 @@ namespace BorderRepair.RepairProps
         RepairPropStationBridge owner;
         RepairPropFlow flow;
         Canvas canvas;
-        Image back, signalBar;
+        Image back, signalBar, screenRule;
         Text topLeft, topRight, main, status;
         readonly Image[] bars = new Image[Bars];
         readonly Transform[] buttons = new Transform[3];
@@ -62,6 +62,7 @@ namespace BorderRepair.RepairProps
         {
             owner = bridge;
             flow = bridge.Flow;
+            ShowsOriginalRecord = bridge.BenchPresentation?.ReceiverRestorationBench == true;
             for (int i = 0; i < 3; i++)
             {
                 buttons[i] = Find(transform, ButtonNames[i]);
@@ -128,7 +129,11 @@ namespace BorderRepair.RepairProps
             topRight = Label(rect, font, 12, W - 96, 2, 90, 14, TextAnchor.UpperRight);
             main = Label(rect, font, 24, 96, 18, W - 102, 28, TextAnchor.MiddleRight);
             status = Label(rect, font, 12, 6, H - 16, W - 12, 14, TextAnchor.LowerLeft);
-            Box(rect, "Rule", 6, 16, W - 12, 1, AmberDim);
+            recordSchedule = Label(rect, font, 16, 7, 19, 82, 25, TextAnchor.MiddleLeft);
+            recordSchedule.name = "Original schedule label";
+            recordSchedule.text = ReceiverIntake.ScheduleLabel;
+            recordSchedule.enabled = false;
+            screenRule = Box(rect, "Rule", 6, 16, W - 12, 1, AmberDim);
             for (int i = 0; i < Bars; i++) bars[i] = Box(rect, "Bar" + i, 8 + i * 6, 20, 4, 24, Amber);
             signalBar = Box(rect, "Level", 8, 46, 0, 3, Amber);
         }
@@ -167,9 +172,13 @@ namespace BorderRepair.RepairProps
             var cam = owner != null && owner.Station != null && owner.Station.Inspector != null ? owner.Station.Inspector.ViewCamera : null;
             if (cam == null) return false;
             Physics.SyncTransforms();
-            if (!Physics.Raycast(cam.ScreenPointToRay(screen), out var hit, 10, ~0, QueryTriggerInteraction.Ignore)) return false;
+            RaycastHit nearest = default;
+            foreach (var hit in Physics.RaycastAll(cam.ScreenPointToRay(screen), 10, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (!(hit.collider is CharacterController) && (nearest.collider == null || hit.distance < nearest.distance))
+                    nearest = hit;
+            if (nearest.collider == null) return false;
             for (int i = 0; i < 3; i++)
-                if (buttons[i] != null && (hit.transform == buttons[i] || hit.transform.IsChildOf(buttons[i]))) { Press(i); return true; }
+                if (buttons[i] != null && (nearest.transform == buttons[i] || nearest.transform.IsChildOf(buttons[i]))) { Press(i); return true; }
             return false;
         }
 
@@ -251,6 +260,19 @@ namespace BorderRepair.RepairProps
         void Refresh(bool force)
         {
             if (canvas == null) return;
+            bool recordLayout = OriginalRecordVisible;
+            topLeft.fontSize = recordLayout ? 17 : 12;
+            status.fontSize = recordLayout ? 16 : 12;
+            screenRule.enabled = !recordLayout;
+            recordSchedule.enabled = recordLayout;
+            if (counterMinute >= 0)
+            {
+                canvas.enabled = true;
+                ShowBars(false);
+                Set("CH 07-B", "守候", ReceiverIntake.FormatMinute(counterMinute), receivesLiveSignal ? "接收" : "待机");
+                Ink(Amber);
+                return;
+            }
             bool powered = Powered;
             bool flashOff = powered && Fault == "lead" && Up > RebootPeriod - .35f;
             canvas.enabled = powered && !flashOff;
@@ -270,7 +292,10 @@ namespace BorderRepair.RepairProps
             switch (Page)
             {
                 case 0: SignalPage(now); break;
-                case 1: Set("约定呼叫", "2/3", ReceiverIntake.CallTime, "原时段已保留"); break;
+                case 1:
+                    if (ShowsOriginalRecord) DrawOriginalRecord();
+                    else Set("约定呼叫", "2/3", ReceiverIntake.CallTime, "原时段已保留");
+                    break;
                 default:
                     UpdateRebootLines();
                     Set("电池  71%", "3/3", UptimeText(), runLine);
@@ -355,6 +380,7 @@ namespace BorderRepair.RepairProps
                 hinge.localRotation = flow.InstalledLocalRotation(hingeNode.objectName) * Quaternion.AngleAxis(flow.GetState("strip") * hingeNode.rotationDegrees, hingeNode.rotationAxis);
             if (canvas != null) Destroy(canvas.gameObject);
             DestroyHolo();
+            if (counterSignal != null) Destroy(counterSignal);
         }
     }
 }

@@ -284,7 +284,10 @@ namespace BorderRepair.RepairProps
         {
             var station = bridge.Station;
             var item = station != null && station.Inspector != null ? station.Inspector.CurrentItem : null;
-            if (item == null || !CleanableSurface.StainsEnabled) return;
+            // Build only for this bridge's active item. The inspector may already hold the next order
+            // while the previous item waits for the customer or the clinic scene is unloading.
+            if (item == null || !station.isActiveAndEnabled || !gameObject.scene.isLoaded ||
+                (gameObject != item && !transform.IsChildOf(item.transform)) || !CleanableSurface.StainsEnabled) return;
             var surfaces = item.GetComponentsInChildren<CleanableSurface>(true)
                 .Where(s => s.Ready && s.Dirt != null && s.CleaningMesh != null && s.CleaningMesh.isReadable && s.Shown == s.Target && s.Target.enabled && s.Target.gameObject.activeInHierarchy).ToArray();
             if (surfaces.Length == 0) return;

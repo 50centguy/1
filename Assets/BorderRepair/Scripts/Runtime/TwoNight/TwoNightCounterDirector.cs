@@ -33,7 +33,8 @@ namespace BorderRepair.TwoNight
         public TwoNightState State => TwoNightRun.Current;
         public bool LedgerVisible => ledger != null && ledger.activeSelf;
         public bool RetryVisible => retry != null && retry.activeSelf;
-        public bool DialogueVisible => dialogue != null && dialogue.activeSelf;
+        public bool DialogueVisible => DeliveryDialogueActive || dialogue != null && dialogue.activeSelf;
+        public bool DeliveryDialogueActive { get; private set; }
         public Button ConfirmButton { get; private set; }
         public Button RetryButton { get; private set; }
         public Button DialogueButton { get; private set; }
@@ -45,6 +46,8 @@ namespace BorderRepair.TwoNight
         int dialogueIndex;
         string[] activeDialogue;
         bool leaving;
+        System.Action advanceDelivery;
+        Vector2 intakePosition;
 
         static readonly string[] Lines =
         {
@@ -133,6 +136,13 @@ namespace BorderRepair.TwoNight
 
         void NextLine()
         {
+            if (DeliveryDialogueActive)
+            {
+                var next = advanceDelivery;
+                advanceDelivery = null;
+                next?.Invoke();
+                return;
+            }
             dialogueIndex++;
             if (dialogueIndex >= activeDialogue.Length) { dialogue.SetActive(false); return; }
             ShowDialoguePage();
@@ -140,7 +150,11 @@ namespace BorderRepair.TwoNight
 
         void ShowDialoguePage()
         {
-            string page = activeDialogue[dialogueIndex];
+            SetDialogueText(activeDialogue[dialogueIndex]);
+        }
+
+        void SetDialogueText(string page)
+        {
             var face = dialogueText.font;
             if (face != null && face.dynamic)
                 face.RequestCharactersInTexture(page, dialogueText.fontSize, dialogueText.fontStyle);
@@ -178,7 +192,38 @@ namespace BorderRepair.TwoNight
 
         public void DeliveryCompleted() => ShowLedger();
         public void CustomerReceived() => ShowDialogue();
-        public void DismissDialogue() => dialogue.SetActive(false);
+        public void DismissDialogue()
+        {
+            if (!DeliveryDialogueActive) dialogue.SetActive(false);
+        }
+
+        public void BeginDeliveryDialogue()
+        {
+            DeliveryDialogueActive = true;
+            dialogue.SetActive(false);
+            ((RectTransform)dialogue.transform).anchoredPosition = new Vector2(intakePosition.x, 165f);
+        }
+
+        public void ShowDeliveryLine(string text, System.Action next = null)
+        {
+            if (!DeliveryDialogueActive) return;
+            advanceDelivery = next;
+            dialogue.SetActive(true);
+            SetDialogueText(text);
+            DialogueButton.interactable = next != null;
+            DialogueButton.gameObject.SetActive(next != null);
+        }
+
+        public void EndDeliveryDialogue()
+        {
+            if (!DeliveryDialogueActive) return;
+            DeliveryDialogueActive = false;
+            advanceDelivery = null;
+            dialogue.SetActive(false);
+            DialogueButton.gameObject.SetActive(true);
+            DialogueButton.interactable = true;
+            ((RectTransform)dialogue.transform).anchoredPosition = intakePosition;
+        }
 
         public void RetryCommunicator()
         {
@@ -196,6 +241,7 @@ namespace BorderRepair.TwoNight
             TwoNightUi.Canvas(root, 50);
 
             dialogue = TwoNightUi.Panel(root.transform, "Dialogue", new Vector2(0.5f, 0f), new Vector2(-430, 260), new Vector2(860, 150)).gameObject;
+            intakePosition = ((RectTransform)dialogue.transform).anchoredPosition;
             dialogueText = TwoNightUi.Label(dialogue.transform, "Line", "", font, 22, new Vector2(24, -20), new Vector2(812, 80), TwoNightUi.TextMain);
             DialogueButton = TwoNightUi.Button(dialogue.transform, "Next", "继续", font, new Vector2(720, -98), new Vector2(120, 40), NextLine, true);
             dialogue.SetActive(false);

@@ -36,11 +36,11 @@ namespace BorderRepair.RepairProps.UI.Tests
             yield return null;
             Assert.That(clinic.Interact(ClinicTradeAction.Receive), Is.True, clinic.LastMessage);
             var line = counter.DialogueButton.transform.parent.Find("Line").GetComponent<Text>();
-            foreach (var page in new[] { ("出海", "01a-intake-accident"), ("十一点十七分", "01b-intake-code"), ("天线线", "01c-intake-fall") })
+            foreach (var page in new[] { ("天线线", "01a-intake-fall"), ("十一点十七分", "01b-intake-schedule"), ("十一点前", "01c-intake-deadline") })
             {
                 Assert.That(counter.DialogueVisible && !clinic.CanAimAtWorkSurface, Is.True, "dialogue remains modal");
                 StringAssert.Contains(page.Item1, line.text);
-                if (page.Item1 == "十一点十七分") StringAssert.Contains("两短一长", line.text);
+                StringAssert.DoesNotContain("两短一长", line.text, "the code is first seen on the small screen");
                 yield return new WaitForSecondsRealtime(.80f);
                 Canvas.ForceUpdateCanvases();
                 Assert.That(line.canvasRenderer.GetMesh().vertexCount, Is.GreaterThan(100), "dialogue body generated visible glyph geometry");
@@ -141,6 +141,14 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(flow.LastTestPassed, Is.False);
             StringAssert.Contains("噪声", flow.LastFeedback);
             yield return Shot("02-initial-signal-noise");
+            yield return Until(() => bridge.Face.Lit && bridge.Face.ScreenText.Contains("未锁定"), "fault shown on the LCD");
+            bridge.Face.Press(2);
+            yield return Until(() => bridge.Face.OriginalRecordVisible, "read-only record available before repairs");
+            foreach (var value in new[] { "旧船 07-B · 哥", "23:17", "末次 · · ━" })
+                StringAssert.Contains(value, bridge.Face.ScreenText);
+            Assert.That(bridge.Face.GetComponent<AudioSource>().clip, Is.Null, "viewing does not replay the private record or live cue");
+            bridge.Face.Press(2);
+            bridge.Face.Press(2);
             yield return PressCommand("test.identity");
             yield return PressCommand("power.off");
             yield return PressCommand("fixture.disconnect");
@@ -391,9 +399,116 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(flow.GetState("pass.identity"), Is.EqualTo(1));
             StringAssert.Contains("未打开记录内容", flow.LastFeedback);
             yield return Shot("11-original-identity-passed");
-            bridge.Face.Press(2);
-            yield return Until(() => bridge.Face.Page == 1 && bridge.Face.ScreenText.Contains("23:17"), "original 23:17 schedule on receiver page");
-            yield return Shot("12-original-2317");
+            RepairPropWorkspaceLayout.AutoHide = true;
+            RepairPropWorkspaceLayout.Pinned = false;
+            yield return Move(new MouseState { position = park });
+            yield return new WaitForSecondsRealtime(.60f);
+            // Click the actual button on the front of the receiver.
+            var pageButton = flow.GetObject("RX_Button_C");
+            var limits = Project(pageButton.GetComponent<Renderer>().bounds, camera);
+            Physics.SyncTransforms();
+            RaycastHit[] FrontHits(Vector2 pixel) =>
+                Physics.RaycastAll(camera.ScreenPointToRay(pixel), 10, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                    .Where(hit => !(hit.collider is CharacterController)).OrderBy(hit => hit.distance).ToArray();
+            bool HitsButton(Vector2 pixel) => !panel.ContainsScreenPoint(pixel) && FrontHits(pixel).FirstOrDefault().transform == pageButton;
+            Vector2 buttonPixel = limits.center;
+            if (!HitsButton(buttonPixel))
+            {
+                for (float y = limits.yMin; y < limits.yMax && !HitsButton(buttonPixel); y += 1f)
+                for (float x = limits.xMin; x < limits.xMax; x += 1f)
+                {
+                    var pixel = new Vector2(x, y);
+                    if (HitsButton(pixel)) { buttonPixel = pixel; break; }
+                }
+            }
+            Assert.That(HitsButton(buttonPixel), Is.True, "page button at " + limits + "; centre hits: " +
+                string.Join(", ", FrontHits(limits.center).Select(hit => $"{hit.transform.name} {hit.distance:F3}")));
+            yield return ClickAt(buttonPixel);
+            yield return Until(() => bridge.Face.OriginalRecordVisible, "original 23:17 schedule on receiver page");
+            var crt = GameObject.Find("BV2_CrtReadout").transform.Find("Text").GetComponent<Text>();
+            yield return Until(() => crt.text.Contains("末次 · · ━") && crt.text.Contains("[ OK ]"), "same record and passed identity on the CRT");
+            foreach (string value in new[] { "旧船 07-B · 哥", "守候  23:17", "末次 · · ━", "只读", "配件采购" })
+                StringAssert.Contains(value, crt.text);
+            Canvas.ForceUpdateCanvases();
+            Assert.That(lcd.GetComponentsInChildren<Text>().Where(t => t.enabled).All(t =>
+                !string.IsNullOrEmpty(t.text) && t.canvasRenderer.GetMesh().vertexCount >= 8), Is.True, "all visible receiver text produced glyphs");
+            yield return Move(new MouseState { position = park });
+            yield return new WaitForSecondsRealtime(.40f);
+            yield return Shot("12a-small-and-large-readonly");
+            inspector.Zoom(3.25f);
+            inspector.SnapToTarget();
+            Vector2 panStart = new Vector2(Screen.width * .50f, Screen.height * .54f);
+            Vector2 panDelta = new Vector2(0, -118);
+            yield return Move(new MouseState { position = panStart }.WithButton(MouseButton.Middle));
+            yield return Move(new MouseState { position = panStart + panDelta, delta = panDelta }.WithButton(MouseButton.Middle));
+            yield return Move(new MouseState { position = park });
+            yield return new WaitForSecondsRealtime(.45f);
+            yield return Shot("12b-receiver-lcd-closeup");
+            inspector.ResetView(true);
+            var finish = flow.Definition.commands.Single(command => command.kind == PropCommandKind.Complete);
+            Run(finish.id);
+            yield return Until(() => clinic.TradeState == ClinicTradeState.ReadyForDelivery, "the repaired receiver reaches the delivery pad");
+            var deliveryPad = clinic.DeliveryAnchor.position;
+            Vector3 towardPad = Vector3.ProjectOnPlane(deliveryPad - position, Vector3.up).normalized;
+            Vector3 routeFromBench = Vector3.ProjectOnPlane(clinic.WorkAnchor.position - deliveryPad, Vector3.up);
+            Vector3 counterSide = Vector3.Cross(towardPad, Vector3.up);
+            if (Vector3.Dot(counterSide, routeFromBench) < 0) counterSide = -counterSide;
+            var deliveryFeet = deliveryPad + counterSide * 1.16f - towardPad * .15f;
+            deliveryFeet.y = clinic.BenchStandPoint.y;
+            walker.PlaceAt(deliveryFeet, 0);
+            walker.LookAt(deliveryPad + Vector3.up * .30f);
+            yield return null;
+            int beforeTrade = clinic.State.transactions.Count;
+            var deliveredItem = clinic.Station.Inspector.CurrentItem;
+            Assert.That(clinic.Interact(ClinicTradeAction.Deliver), Is.True, clinic.LastMessage);
+            yield return Until(() => counter.DeliveryDialogueActive && line.text.Contains("十一点十七分还在吗？"), "Rin asks her exact question");
+            Assert.That(deliveredItem.activeInHierarchy, Is.True);
+            Assert.That(deliveredItem.transform.parent, Is.Not.SameAs(clinic.DeliveryAnchor), "the existing collector claimed the original item");
+            Assert.That(clinic.Interact(ClinicTradeAction.Receive), Is.False, "a new intake cannot replace the scene");
+            Assert.That(clinic.Interact(ClinicTradeAction.Deliver), Is.False, "the completed trade cannot be repeated");
+            Assert.That(call.Begin("patrol-receiver", true), Is.False, "the receive cue has the audio foreground");
+            int settled = clinic.State.transactions.Count;
+            Assert.That(settled, Is.GreaterThan(beforeTrade));
+            yield return new WaitForSecondsRealtime(.90f);
+            Canvas.ForceUpdateCanvases();
+            Assert.That(line.canvasRenderer.GetMesh().vertexCount, Is.GreaterThan(30), "the question is visible");
+            yield return Shot("13-delivery-rin-question");
+            yield return Click(counter.DialogueButton);
+            StringAssert.Contains("频道没动", line.text);
+            yield return new WaitForSecondsRealtime(.75f);
+            yield return Shot("14-delivery-answer");
+            var listener = UnityEngine.Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Single(audio => audio.isActiveAndEnabled);
+            var recording = listener.gameObject.AddComponent<ReceiverDeliveryAudioProbe>();
+            recording.Begin();
+            yield return Click(counter.DialogueButton);
+            StringAssert.Contains("23:16", line.text);
+            Assert.That(counter.DialogueButton.gameObject.activeSelf, Is.False);
+            yield return Shot("15-delivery-clock-2316");
+            yield return Until(() => line.text.Contains("23:17"), "counter clock reaches scheduled minute");
+            StringAssert.Contains("接收", bridge.Face.ScreenText);
+            Assert.That(bridge.Face.GetComponent<AudioSource>().isPlaying, Is.True);
+            yield return Shot("16-delivery-clock-2317");
+            yield return Until(() => line.text.Contains("就这么敲"), "Rin speaks after the whole cue");
+            float[] lengths = recording.SaveAndMeasure(Path.Combine(destination, "23-17-game-mix.wav"));
+            UnityEngine.Object.Destroy(recording);
+            TestContext.WriteLine("Listener carrier pulse lengths (seconds): " + string.Join(", ", lengths));
+            Assert.That(lengths.Length, Is.EqualTo(3));
+            Assert.That(lengths[0], Is.InRange(.06f, .15f));
+            Assert.That(lengths[1], Is.InRange(.06f, .15f));
+            Assert.That(lengths[2], Is.InRange(.30f, .49f));
+            Assert.That(bridge.Face.GetComponent<AudioSource>().isPlaying, Is.False);
+            yield return new WaitForSecondsRealtime(.90f);
+            yield return Shot("17-delivery-recognizes-signal");
+            yield return Click(counter.DialogueButton);
+            Assert.That(counter.DeliveryDialogueActive, Is.False);
+            yield return Until(() => clinic.ReceiveLampState == BorderRepair.TwoNight.UnifiedClinicDirector.PadLamp.On, "next intake resumes");
+            Assert.That(clinic.State.transactions.Count, Is.EqualTo(settled), "settlement posts once");
+            yield return new WaitForSecondsRealtime(1.38f);
+            yield return Shot("18-delivery-taking-receiver");
+            yield return Until(() => deliveredItem == null || !deliveredItem.activeInHierarchy, "the original receiver leaves the counter");
+            Assert.That(clinic.Interact(ClinicTradeAction.Receive), Is.True, "next order can actually be accepted");
+            Assert.That(clinic.Carrying && counter.DialogueVisible, Is.True, "next item and its intake dialogue are available");
+            yield return null;
         }
     }
 }
