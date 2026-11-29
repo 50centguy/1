@@ -32,6 +32,21 @@ namespace BorderRepair.RepairProps.Tests
             Assert.That(terminal.transform.parent.Find("Casing").GetComponent<Renderer>().enabled, Is.False);
             Assert.That(radio.item.Find("PortTuner"), Is.Not.Null);
             Assert.That(radio.glows.Single().enabled, Is.True);
+            var sill = radio.item.parent;
+            var top = sill.Find("Worktop").GetComponent<Renderer>();
+            var cabinet = sill.Find("SillCabinet").GetComponent<Renderer>();
+            var plant = sill.Find("SillCactus").GetComponent<Renderer>();
+            var oldPot = sill.Find("Tin planter").GetComponent<Renderer>();
+            Assert.That(cabinet.bounds.max.y, Is.EqualTo(top.bounds.max.y).Within(.002f));
+            Assert.That(cabinet.bounds.size.x, Is.EqualTo(top.bounds.size.x).Within(.002f));
+            Assert.That(cabinet.bounds.size.z, Is.EqualTo(top.bounds.size.z).Within(.002f));
+            Assert.That(cabinet.renderingLayerMask, Is.EqualTo(top.renderingLayerMask));
+            Assert.That(plant.bounds.min.y, Is.EqualTo(oldPot.bounds.min.y).Within(.002f));
+            Assert.That(plant.renderingLayerMask, Is.EqualTo(oldPot.renderingLayerMask));
+            Assert.That(cabinet.sharedMaterial.name, Is.EqualTo("SillFinish"));
+            Assert.That(radio.item.Find("PortTuner").GetComponent<Renderer>().sharedMaterial, Is.SameAs(cabinet.sharedMaterial));
+            Assert.That(top.enabled || oldPot.enabled, Is.False);
+
 
             var uses = water.Uses;
             water.PressTap(true);

@@ -8,7 +8,7 @@ namespace BorderRepair.RepairProps
     {
         const string Folder = "B1WaitingRoom/";
         const string Waiting = "货架与布景/Customer side - entrance and waiting chairs";
-        const string Window = "09 Interior pass - B1 clinic/Street window - right of the gate/Under the window - low cabinets/";
+        const string Window = "09 Interior pass - B1 clinic/Street window - right of the gate/Under the window - low cabinets";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
@@ -38,7 +38,14 @@ namespace BorderRepair.RepairProps
                 else if (root.name == "District - moved to meet the clinic door")
                 {
                     FitTerminal(root.transform.Find("B1 cyber (generated)/CRT - port notice channel, on the sill cabinet"), finish);
-                    FitTuner(root.transform, finish);
+                    var sill = root.transform.Find(Window);
+                    var sillFinish = Resources.Load<Material>(Folder + "SillFinish");
+                    if (sill && sillFinish)
+                    {
+                        FitCabinet(sill, sillFinish);
+                        FitPlant(sill, sillFinish);
+                        FitTuner(root.transform, sill, sillFinish);
+                    }
                 }
             }
         }
@@ -58,11 +65,11 @@ namespace BorderRepair.RepairProps
             if (front.sqrMagnitude < .0001f) return;
             var rotation = Quaternion.LookRotation(front, Vector3.up);
             var floor = new Vector3(body.bounds.center.x, body.bounds.min.y, body.bounds.center.z);
-            var shell = AddModel(water, "FilterDispenser", floor, rotation, finish);
+            var shell = AddModel(water, "FilterDispenser", floor, rotation, finish, body);
             if (!shell) return;
             // The filter's sight glass follows the existing gurgle animation of the internal reservoir.
             var sight = floor + rotation * new Vector3(-.102f, .313f, .17f);
-            PlaceMesh(bottle.transform, indicator, sight, rotation, finish);
+            PlaceMesh(bottle.transform, indicator, sight, rotation, finish, bottle);
             body.enabled = false;
             bottle.enabled = false;
             hotTap.enabled = false;
@@ -75,7 +82,7 @@ namespace BorderRepair.RepairProps
         {
             if (wall.Find("ShiftClock")) return;
             var face = RendererAt(wall, "Clock face");
-            if (!face || !AddModel(wall, "ShiftClock", face.bounds.center, Quaternion.LookRotation(-face.transform.forward, face.transform.up), finish)) return;
+            if (!face || !AddModel(wall, "ShiftClock", face.bounds.center, Quaternion.LookRotation(-face.transform.forward, face.transform.up), finish, face)) return;
             face.enabled = false;
             Hide(wall, "Clock body");
         }
@@ -90,13 +97,53 @@ namespace BorderRepair.RepairProps
             p.y = casing.bounds.min.y;
             var rotation = Quaternion.LookRotation(-screen.transform.forward, screen.transform.up);
             var old = tv.GetComponentsInChildren<Renderer>();
-            if (!AddModel(tv, "PortTerminal", p, rotation, finish)) return;
+            if (!AddModel(tv, "PortTerminal", p, rotation, finish, casing)) return;
             foreach (var renderer in old) renderer.enabled = false;
         }
 
-        static void FitTuner(Transform district, Material finish)
+        static void FitCabinet(Transform sill, Material finish)
         {
-            var radio = district.Find(Window + "Radio - transistor, on the sill cabinet");
+            if (sill.Find("SillCabinet")) return;
+            var top = RendererAt(sill, "Worktop");
+            if (!top) return;
+            var frame = top.transform;
+            var mesh = Resources.Load<Mesh>(Folder + "SillCabinet");
+            if (!mesh) return;
+            // LowCabinets places its 30 mm top at its midpoint. Use that authored frame even in a statically batched player.
+            var floor = frame.TransformPoint(Vector3.up * (.015f - .89f));
+            var cabinet = PlaceMesh(sill, mesh, floor, frame.rotation, finish, top);
+            cabinet.transform.localScale = Vector3.Scale(cabinet.transform.localScale, frame.lossyScale);
+            foreach (Transform part in sill)
+            {
+                switch (part.name)
+                {
+                    case "Cabinet":
+                    case "Cabinet door split":
+                    case "Cabinet handle":
+                    case "Kick plate":
+                    case "Worktop":
+                        if (part.TryGetComponent<Renderer>(out var original)) original.enabled = false;
+                        break;
+                }
+            }
+        }
+
+        static void FitPlant(Transform sill, Material finish)
+        {
+            if (sill.Find("SillCactus")) return;
+            var pot = RendererAt(sill, "Tin planter");
+            var plant = RendererAt(sill, "Cactus");
+            if (!pot || !plant) return;
+            var foot = pot.bounds.center;
+            foot.y = pot.bounds.min.y;
+            if (!AddModel(sill, "SillCactus", foot, sill.rotation, finish, pot)) return;
+            pot.enabled = false;
+            plant.enabled = false;
+        }
+
+        static void FitTuner(Transform district, Transform sill, Material finish)
+        {
+            var radio = sill.Find("Radio - transistor, on the sill cabinet");
             if (!radio || radio.Find("PortTuner")) return;
             var body = RendererAt(radio, "Body");
             var dial = RendererAt(radio, "Dial");
@@ -104,7 +151,7 @@ namespace BorderRepair.RepairProps
             var p = body.bounds.center;
             p.y = body.bounds.min.y;
             var old = radio.GetComponentsInChildren<Renderer>();
-            var tuner = AddModel(radio, "PortTuner", p, body.transform.rotation, finish);
+            var tuner = AddModel(radio, "PortTuner", p, body.transform.rotation, finish, body);
             if (!tuner) return;
             // This strip is also B1Fiddle.glows[0]; it keeps the original off/on property block.
             foreach (var renderer in old) if (renderer != dial) renderer.enabled = false;
@@ -146,13 +193,13 @@ namespace BorderRepair.RepairProps
             if (r) r.enabled = false;
         }
 
-        static Renderer AddModel(Transform parent, string name, Vector3 position, Quaternion rotation, Material finish)
+        static Renderer AddModel(Transform parent, string name, Vector3 position, Quaternion rotation, Material finish, Renderer source)
         {
             var mesh = Resources.Load<Mesh>(Folder + name);
-            return mesh ? PlaceMesh(parent, mesh, position, rotation, finish) : null;
+            return mesh ? PlaceMesh(parent, mesh, position, rotation, finish, source) : null;
         }
 
-        static Renderer PlaceMesh(Transform parent, Mesh mesh, Vector3 position, Quaternion rotation, Material finish)
+        static Renderer PlaceMesh(Transform parent, Mesh mesh, Vector3 position, Quaternion rotation, Material finish, Renderer source)
         {
             var go = new GameObject(mesh.name);
             go.transform.SetPositionAndRotation(position, rotation);
@@ -160,6 +207,7 @@ namespace BorderRepair.RepairProps
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = finish;
+            renderer.renderingLayerMask = source.renderingLayerMask;
             return renderer;
         }
     }
