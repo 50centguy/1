@@ -66,17 +66,56 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(flow.ActiveFault.id, Is.EqualTo("board"));
             yield return Until(() => bridge.CanInteract && cleaning.StagedCleaning, "first receiver bench ready");
             var mountedCover = flow.GetObject("RX_RearCover");
-            var shells = detail.Barnacles;
-            Assert.That(shells, Is.Not.Null);
-            Assert.That(shells.IsChildOf(mountedCover), Is.True, "outside traces visible before removing the cover");
-            var shellMesh = shells.GetComponent<MeshFilter>().sharedMesh;
-            Assert.That(shellMesh.vertexCount, Is.GreaterThan(190));
-            var waterline = shells.parent.Find("RX_ExteriorWaterline");
-            Assert.That(waterline.GetComponent<Renderer>().sharedMaterial.GetTexture("_BaseMap"), Is.Not.Null);
-            Assert.That(shellMesh.bounds.max.z, Is.LessThan(mountedCover.GetComponent<MeshFilter>().sharedMesh.bounds.center.z),
-                "every attached shell is on the exterior face");
+            var tide = detail.Tide;
+            Assert.That(tide, Is.Not.Null);
+            Assert.That(tide.IsChildOf(mountedCover), Is.True);
+            var chassisKelp = detail.ChassisKelp;
+            Assert.That(chassisKelp, Is.Not.Null);
+            Assert.That(chassisKelp.gameObject.activeInHierarchy, Is.False);
+            var coverWaterline = tide.GetComponent<MeshRenderer>();
+            Vector3 seamSample = mountedCover.position;
+            Vector3 SampleClosed(Renderer renderer)
+            {
+                var properties = new MaterialPropertyBlock();
+                renderer.GetPropertyBlock(properties);
+                var pose = properties.GetMatrix("_ClosedToReceiver");
+                return pose.MultiplyPoint3x4(renderer.transform.InverseTransformPoint(seamSample));
+            }
+            var sharedSample = SampleClosed(coverWaterline);
+            Assert.That(Vector3.Distance(sharedSample, bridge.transform.InverseTransformPoint(seamSample)), Is.LessThan(.00001f));
+            Assert.That(coverWaterline.sharedMaterial.GetTexture("_BaseMap"), Is.Not.Null);
+            foreach (string name in new[] { "RX_FrontShell", "RX_RearShell", "RX_SideRail_L", "RX_SideRail_R",
+                "RX_HousingInner", "RX_BatteryCassette" })
+            {
+                var native = flow.GetObject(name);
+                var layer = native.Find("RX_Waterline_" + name);
+                Assert.That(layer, Is.Not.Null, name);
+                Assert.That(layer.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(native.GetComponent<MeshFilter>().sharedMesh));
+                var renderer = layer.GetComponent<MeshRenderer>();
+                Assert.That(renderer.sharedMaterial, Is.SameAs(coverWaterline.sharedMaterial));
+                Assert.That(Vector3.Distance(SampleClosed(renderer), sharedSample), Is.LessThan(.00001f), name);
+            }
             yield return Shot("01d-exterior-on-bench");
+            inspector.Rotate(new Vector2(29, 0));
+            inspector.SnapToTarget();
+            yield return null;
+            yield return Shot("01e-closed-rear-side");
+            inspector.ResetView(true);
+            var face = bridge.Face.GetComponentsInChildren<Canvas>(true).Single(c => c.name == "RX_Face_LCD").transform;
+            Vector3 ToFaceCamera() => (camera.transform.position - face.position).normalized;
+            float frontYaw = Vector3.SignedAngle(Vector3.ProjectOnPlane(-face.forward, Vector3.up),
+                Vector3.ProjectOnPlane(ToFaceCamera(), Vector3.up), Vector3.up);
+            inspector.Rotate(new Vector2(-frontYaw + 23, 0));
+            inspector.SnapToTarget();
+            float frontPitch = Vector3.SignedAngle(-face.forward, ToFaceCamera(), camera.transform.right);
+            inspector.Rotate(new Vector2(0, frontPitch));
+            inspector.SnapToTarget();
+            yield return null;
+            yield return Shot("01f-closed-front-side");
+            inspector.ResetView(true);
+            yield return null;
             Assert.That(bench.FindProp("BV2_Tool_Tweezers"), Is.Null);
+            Assert.That(bench.FindProp("BV2_Tool_WaterCloth"), Is.Null, "offer the cloth after opening the case");
             RepairPropWorkspaceLayout.AutoHide = false;
             RepairPropWorkspaceLayout.Compact = false;
             panel.ShowTab(RepairPropWorkspaceTab.Operate);
@@ -113,7 +152,8 @@ namespace BorderRepair.RepairProps.UI.Tests
             yield return Shot("03-opening");
             yield return Settle();
             Assert.That(cleaning.CanUseMethod(CleanMethod.Tweezers), Is.False, "outer face has no tweezers");
-            Assert.That(shells.IsChildOf(presentation.ParkedVisual("RX_RearCover")), Is.True, "traces follow the parked cover");
+            Assert.That(tide.IsChildOf(presentation.ParkedVisual("RX_RearCover")), Is.True, "traces follow the parked cover");
+            Assert.That(chassisKelp.gameObject.activeInHierarchy, Is.True, "opening exposes kelp under the battery rim");
             yield return Shot("03b-parked-exterior");
             Assert.That(bridge.SelectTarget("RX_RearCover"), Is.True);
             panel.Refresh();
@@ -132,9 +172,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             Vector2 ScreenPoint(Vector3 point) => camera.WorldToScreenPoint(point);
             var grip = ScreenPoint(detail.GripPoint);
             var pull = ScreenPoint(detail.PullPoint);
-            var tide = detail.Tide;
             var tidePose = tide.localToWorldMatrix;
-            Assert.That(shells.IsChildOf(tide.parent), Is.False, "no barnacles inside the lid");
             var lighting = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.InstanceID)
                 .Where(light => light.isActiveAndEnabled && light.intensity > .001f &&
                     (light.type == LightType.Directional || Vector3.Distance(light.transform.position, tide.position) < light.range))
@@ -148,6 +186,14 @@ namespace BorderRepair.RepairProps.UI.Tests
             yield return Move(new MouseState { position = park });
             yield return new WaitForSecondsRealtime(.5f);
             yield return Shot("04-inside-before");
+            var fragment = chassisKelp.GetComponent<Renderer>().bounds.center;
+            var fragmentPixel = camera.WorldToScreenPoint(fragment);
+            var fragmentRay = camera.ScreenPointToRay(fragmentPixel);
+            Debug.Log($"[RX2317] Chassis kelp at {fragmentPixel} on {chassisKelp.parent.name}, obstruction: " +
+                string.Join(", ", Physics.RaycastAll(fragmentRay, 2, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                    .OrderBy(hit => hit.distance).Select(hit => $"{hit.collider.name} ({hit.distance:F3})")));
+            Assert.That(detail.TryWork(camera, grip, CleanMethod.Cloth, 0, out var overTip, out _), Is.True, "the visible kelp tip is reachable");
+            Assert.That(overTip, Is.EqualTo(ClinicCleaningController.WipeResult.Resisted));
             yield return Pick(brush, camera, bridge);
             Assert.That(cleaning.Cleaning && cleaning.Method == CleanMethod.Cloth, Is.True, "blower brush picked");
             Debug.Log("[RX2317] Grip " + grip + " from " + detail.GripPoint + " / hits: " + string.Join(", ",
@@ -204,8 +250,8 @@ namespace BorderRepair.RepairProps.UI.Tests
             yield return Until(() => !cleaning.Cleaning && bridge.CanInteract, "put down the brush");
             yield return new WaitForSecondsRealtime(.35f);
             Assert.That(tide.gameObject.activeInHierarchy, Is.True);
-            Assert.That(shells.gameObject.activeInHierarchy && shells.GetComponent<MeshFilter>().sharedMesh == shellMesh, Is.True,
-                "cleaning the interior preserves the shells on the opposite face");
+            Assert.That(chassisKelp.gameObject.activeInHierarchy, Is.True, "the fragment under the sealed battery rim remains");
+            Assert.That(tide.IsChildOf(presentation.ParkedVisual("RX_RearCover")), Is.True);
             for (int i = 0; i < 16; i++)
             {
                 Assert.That(tide.localToWorldMatrix[i], Is.EqualTo(tidePose[i]).Within(.0002f));
@@ -217,6 +263,61 @@ namespace BorderRepair.RepairProps.UI.Tests
                     (light.type == LightType.Directional || Vector3.Distance(light.transform.position, tide.position) < light.range))
                 .Select(light => (light.name, light.intensity, light.color, light.transform.localToWorldMatrix)).ToArray());
             yield return Shot("08-inside-after");
+
+            var cloth = bench.FindProp("BV2_Tool_WaterCloth");
+            Assert.That(cloth, Is.Not.Null);
+            (Vector2 pixel, Vector3 world) WaterTarget(Transform native, Renderer layer, float across)
+            {
+                var rect = Project(layer.bounds, camera);
+                var properties = new MaterialPropertyBlock();
+                layer.GetPropertyBlock(properties);
+                var pose = properties.GetMatrix("_ClosedToReceiver");
+                Vector3 unitMin = layer.sharedMaterial.GetVector("_UnitMin");
+                Vector3 unitSize = layer.sharedMaterial.GetVector("_UnitSize");
+                float best = float.PositiveInfinity;
+                (Vector2, Vector3) target = default;
+                for (float y = rect.yMin + 2; y < rect.yMax - 2; y += 2)
+                for (float x = rect.xMin + 2; x < rect.xMax - 2; x += 2)
+                {
+                    var pixel = new Vector2(x, y);
+                    if (bridge.ContextPanel.ContainsScreenPoint(pixel) ||
+                        !Physics.Raycast(camera.ScreenPointToRay(pixel), out var hit, 10, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ||
+                        hit.transform != native) continue;
+                    var position = pose.MultiplyPoint3x4(native.InverseTransformPoint(hit.point)) - unitMin;
+                    var unit = new Vector2(position.x / unitSize.x, position.y / unitSize.y);
+                    if (unit.y < .27f || unit.y > .395f) continue;
+                    float score = Mathf.Abs(unit.x - across) + 2f * Mathf.Abs(unit.y - .34f);
+                    if (score >= best) continue;
+                    best = score;
+                    target = (pixel, hit.point);
+                }
+                Assert.That(float.IsFinite(best), Is.True, "reachable water mark on " + native.name);
+                return target;
+            }
+            var insideMark = WaterTarget(tide.parent, coverWaterline, .28f);
+            var otherMark = WaterTarget(tide.parent, coverWaterline, .78f);
+            Assert.That(Vector3.Distance(insideMark.world, otherMark.world), Is.GreaterThan(.035f));
+            Vector3 insideImprint = tide.parent.InverseTransformPoint(insideMark.world);
+            var battery = flow.GetObject("RX_BatteryCassette");
+            var batteryLayer = battery.Find("RX_Waterline_RX_BatteryCassette").GetComponent<Renderer>();
+            var bodyMark = WaterTarget(battery, batteryLayer, .61f);
+            yield return Pick(cloth, camera, bridge);
+            Assert.That(cleaning.Cleaning && cleaning.Method == CleanMethod.WaterCloth, Is.True);
+            yield return Move(LeftAt(insideMark.pixel));
+            yield return new WaitForSecondsRealtime(.50f);
+            Assert.That(detail.WaterlineRemovedAt(tide.parent, insideMark.world), Is.GreaterThan(.93f));
+            Assert.That(detail.WaterlineRemovedAt(tide.parent, otherMark.world), Is.Zero, "untouched part of the mark remains");
+            Assert.That(detail.WaterlineRemovedAt(battery, bodyMark.world), Is.Zero, "the cloth has not touched the chassis");
+            yield return Shot("08a-water-wiping");
+            yield return Move(new MouseState { position = bodyMark.pixel });
+            yield return Move(LeftAt(bodyMark.pixel));
+            yield return new WaitForSecondsRealtime(.50f);
+            Assert.That(detail.WaterlineRemovedAt(battery, bodyMark.world), Is.GreaterThan(.93f), "interior walls clean locally");
+            yield return Move(new MouseState { position = park }.WithButton(MouseButton.Right));
+            yield return Move(new MouseState { position = park });
+            yield return Until(() => !cleaning.Cleaning && bridge.CanInteract, "put down the cloth");
+            yield return new WaitForSecondsRealtime(.35f);
+            yield return Shot("08b-water-after");
             Assert.That(presentation.TryFlipReceiverCover(), Is.True);
             yield return Settle();
             Assert.That(presentation.TryFlipReceiverCover(), Is.True);
@@ -239,7 +340,27 @@ namespace BorderRepair.RepairProps.UI.Tests
             foreach (string screw in screws) Run("install." + screw);
             yield return Settle();
             Assert.That(flow.IsAssembled && flow.FaultFixed, Is.True);
-            Assert.That(shells.IsChildOf(mountedCover), Is.True, "the original exterior follows the reinstalled cover");
+            Assert.That(tide.IsChildOf(mountedCover), Is.True, "the waterline follows the reinstalled cover");
+            Assert.That(chassisKelp.gameObject.activeInHierarchy, Is.False);
+            Assert.That(detail.WaterlineRemovedAt(mountedCover, mountedCover.TransformPoint(insideImprint)), Is.GreaterThan(.93f),
+                "the cleaned cover texels follow the cover when it is installed again");
+            RepairPropWorkspaceLayout.AutoHide = true;
+            Assert.That(bridge.SelectTarget(flow.Definition.rootObjectName), Is.True);
+            yield return Move(new MouseState { position = park });
+            yield return new WaitForSecondsRealtime(.45f);
+            var outside = WaterTarget(mountedCover, coverWaterline, .63f);
+            Assert.That(detail.WaterlineRemovedAt(mountedCover, outside.world), Is.Zero);
+            yield return Shot("09a-outside-water-before");
+            yield return Pick(cloth, camera, bridge);
+            yield return Move(LeftAt(outside.pixel));
+            yield return new WaitForSecondsRealtime(.50f);
+            Assert.That(detail.WaterlineRemovedAt(mountedCover, outside.world), Is.GreaterThan(.93f), "the installed cover is also cleanable");
+            yield return Move(new MouseState { position = park }.WithButton(MouseButton.Right));
+            yield return Move(new MouseState { position = park });
+            yield return Until(() => !cleaning.Cleaning && bridge.CanInteract, "return the cloth before retesting");
+            yield return new WaitForSecondsRealtime(.35f);
+            yield return Shot("09b-outside-water-after");
+            RepairPropWorkspaceLayout.AutoHide = false;
             yield return PressCommand("fixture.connect");
             yield return PressCommand("power.on");
             yield return Until(() => bridge.Face.ScreenText.Contains("接收稳定"), "reassembled receiver locked");

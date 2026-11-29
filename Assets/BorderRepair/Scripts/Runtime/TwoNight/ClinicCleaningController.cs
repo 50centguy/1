@@ -17,6 +17,7 @@ namespace BorderRepair.TwoNight
     public interface IBenchCleaningDetail
     {
         bool CanUseTweezers { get; }
+        bool CanUseWaterCloth { get; }
         bool TryWork(Camera camera, Vector2 screen, CleanMethod method, float seconds,
             out ClinicCleaningController.WipeResult result, out Vector3 point);
         void Release();
@@ -52,13 +53,14 @@ namespace BorderRepair.TwoNight
         public bool CanUseMethod(CleanMethod method)
         {
             if (method == CleanMethod.Any) return false;
+            if (method == CleanMethod.WaterCloth) return detail?.CanUseWaterCloth == true;
             if (method == CleanMethod.Tweezers) return StagedCleaning && detail?.CanUseTweezers == true;
             if (!StagedCleaning || method == CleanMethod.Cloth) return true;
             if (!stagedSurface.Dirt.AuthoredPatchCleared(DirtKind.Dust)) return false;
             return method == CleanMethod.Solvent || stagedSurface.Dirt.AuthoredPatchCleared(DirtKind.Oil);
         }
         public static string MethodLabel(CleanMethod method) => method == CleanMethod.Solvent ? "溶剂瓶" :
-            method == CleanMethod.Scraper ? "刮刀" : method == CleanMethod.Tweezers ? "镊子" : "吹尘刷";
+            method == CleanMethod.Scraper ? "刮刀" : method == CleanMethod.Tweezers ? "镊子" : method == CleanMethod.WaterCloth ? "擦布" : "吹尘刷";
         public static string KindLabel(DirtKind kind) => kind == DirtKind.Blood ? "血迹" : kind == DirtKind.Oil ? "油污" : kind == DirtKind.Glue ? "胶痕" : "灰尘";
         /// <summary>What the brush is on that the method in hand barely moves, and what to switch to; null when all is well.</summary>
         public string Advice { get; private set; }
@@ -182,7 +184,7 @@ namespace BorderRepair.TwoNight
                 if (controls != null && controls.gameObject.activeSelf == ControlsHidden) controls.gameObject.SetActive(!ControlsHidden);
                 toggle.interactable = Available;
                 buttonText.text = Cleaning ? "退出清洁 [C]" : "清洁工具 [C]";
-                string detail = !Available && !Cleaning ? UnavailableReason : AllClean ? "已全部清洁" + (Cleaning ? " · 按 C 退出" : "")
+                string detail = !Available && !Cleaning ? UnavailableReason : Cleaning && Method == CleanMethod.WaterCloth ? "擦布 · 按住左键，沿浸水线擦拭" : AllClean ? "已全部清洁" + (Cleaning ? " · 按 C 退出" : "")
                     : Cleaning ? "手上 " + MethodLabel(Method) + " · 按住左键清理" : "局部清洁，不改变维修步骤与费用";
                 text.text = StagedCleaning ? detail : $"污垢清除 {Progress:P0}\n{detail}";
             }
@@ -263,7 +265,7 @@ namespace BorderRepair.TwoNight
                 if (result == WipeResult.None || result == WipeResult.Removed) hintUntil = 0;
                 return result == WipeResult.Removed;
             }
-            if (Method == CleanMethod.Tweezers || !TryGetCleaningHit(screen,out var closest,out var hit))
+            if (Method == CleanMethod.Tweezers || Method == CleanMethod.WaterCloth || !TryGetCleaningHit(screen,out var closest,out var hit))
             { stroke = false; previousSurface = null; LastWipe = Classify(screen); return false; }
             Vector2 uv = hit.textureCoord2;
             hitSurface = closest; lastHitPoint = hit.point; lastRemaining = closest.RemainingAt(uv);
@@ -318,7 +320,7 @@ namespace BorderRepair.TwoNight
         WipeResult Hover(Vector2 screen)
         {
             if (TryDetail(screen, 0, out var result, out _)) { Advice = null; return result; }
-            if (!TryGetCleaningHit(screen, out var closest, out var hit)) { Advice = null; return Classify(screen); }
+            if (Method == CleanMethod.WaterCloth || !TryGetCleaningHit(screen, out var closest, out var hit)) { Advice = null; return Classify(screen); }
             Advice = StagedCleaning ? null : AdviceFor(Method, closest.KindAt(hit.textureCoord2));
             return closest.RemainingAt(hit.textureCoord2) > .01f ? WipeResult.Removed : WipeResult.AlreadyClean;
         }

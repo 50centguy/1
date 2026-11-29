@@ -4,7 +4,7 @@ using UnityEngine;
 namespace BorderRepair.Cleaning
 {
     /// <summary>What the cleaning tool is working with. Any = the old behaviour: everything comes off alike.</summary>
-    public enum CleanMethod { Any, Cloth, Solvent, Scraper, Tweezers }
+    public enum CleanMethod { Any, Cloth, Solvent, Scraper, Tweezers, WaterCloth }
     /// <summary>What lies on a texel.</summary>
     public enum DirtKind { Dust, Blood, Oil, Glue }
 

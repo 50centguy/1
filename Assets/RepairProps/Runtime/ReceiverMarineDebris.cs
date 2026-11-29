@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 
 namespace BorderRepair.RepairProps
 {
-    // Optional debris lives on the settled cover's inside face and shares the bench's cleaning input.
+    // Loose debris on the opened cover shares the bench's cleaning input.
     [DefaultExecutionOrder(1100)]
     public sealed partial class ReceiverMarineDebris : MonoBehaviour, IBenchCleaningDetail
     {
@@ -22,7 +22,7 @@ namespace BorderRepair.RepairProps
         RepairBenchV2Runtime bench;
         RepairBenchProp tweezers;
         MeshCollider shell;
-        Transform inside, decoration, kelp, tide, barnacles;
+        Transform inside, decoration, kelp;
         Mesh saltMesh;
         Bounds shellBounds;
         Vector3 kelpTip;
@@ -39,15 +39,14 @@ namespace BorderRepair.RepairProps
 
         public bool KelpRemoved { get; private set; }
         public int SaltRemaining => grains.Count(grain => grain.left > 0);
-        public Transform Tide => tide;
-        public Transform Barnacles => barnacles;
         public Vector3 GripPoint => inside.TransformPoint(kelpTip);
         public Vector3 PullPoint => inside.TransformPoint(kelpTip + Vector3.up * shellBounds.size.y * (Extraction + .045f));
         public Vector3 SaltPoint(int index) => inside.TransformPoint(grains[index].center);
         public Vector3 KelpDisplacement => kelp != null ? kelp.localPosition : Vector3.zero;
         public bool CanUseTweezers => InsideReady && kelp != null && !KelpRemoved;
         internal bool OwnsDecoration(Transform part) =>
-            decoration != null && part.IsChildOf(decoration) || exterior != null && part.IsChildOf(exterior);
+            (decoration != null && part.IsChildOf(decoration)) || part == exterior ||
+            bodyDecoration.Contains(part) || (chassisKelp != null && part.IsChildOf(chassisKelp));
 
         bool InsideReady => inside != null && shell.enabled && shell.gameObject.activeInHierarchy &&
             presentation.CanFlipReceiverCover && Vector3.Dot(inside.forward, Vector3.up) > .88f;
@@ -62,9 +61,7 @@ namespace BorderRepair.RepairProps
             if (shell == null || shell.sharedMesh == null) return;
             inside = shell.transform;
             shellBounds = shell.sharedMesh.bounds;
-            var rearCover = owner.Flow.GetObject("RX_RearCover");
-            var surface = rearCover.GetComponent<CleanableSurface>();
-            if (surface != null && surface.Ready) BuildExterior(surface);
+            BuildAssemblyTraces();
         }
 
         void LateUpdate()
@@ -74,15 +71,30 @@ namespace BorderRepair.RepairProps
                 var visibleCover = inside.gameObject.activeInHierarchy ? inside : mountedCover;
                 if (exterior.parent != visibleCover) exterior.SetParent(visibleCover, false);
             }
+            if (chassisKelp != null)
+            {
+                bool coverOff = inside.gameObject.activeInHierarchy;
+                if (chassisKelp.gameObject.activeSelf != coverOff) chassisKelp.gameObject.SetActive(coverOff);
+            }
+            if (coverWipes != null && waterCloth == null && bench != null && CanOfferWaterCloth())
+                BuildWaterCloth();
             if (InsideReady)
             {
                 if (kelp == null) BuildDebris();
                 if (tweezers == null && bench != null) BuildTool();
             }
-            else Release();
+            else ReleaseCoverDebris();
         }
 
+        bool CanOfferWaterCloth() => inside.gameObject.activeInHierarchy && !presentation.IsAnimating;
+
         public void Release()
+        {
+            lastWaterPart = null;
+            ReleaseCoverDebris();
+        }
+
+        void ReleaseCoverDebris()
         {
             gripping = saltStroke = false;
             if (!KelpRemoved && kelp != null) kelp.localPosition = Vector3.zero;
@@ -91,19 +103,13 @@ namespace BorderRepair.RepairProps
         public bool TryWork(Camera camera, Vector2 screen, CleanMethod method, float seconds,
             out ClinicCleaningController.WipeResult result, out Vector3 point)
         {
+            if (method == CleanMethod.WaterCloth)
+                return TryWipeWaterline(camera, screen, seconds, out result, out point);
             result = ClinicCleaningController.WipeResult.None;
             point = default;
             if (!InsideReady || kelp == null) return false;
             var ray = camera.ScreenPointToRay(screen);
-            Vector2 uv;
-            if (gripping && method == CleanMethod.Tweezers && seconds > 0)
-            {
-                var plane = new Plane(inside.forward, GripPoint);
-                if (!plane.Raycast(ray, out float distance)) { Release(); return true; }
-                point = ray.GetPoint(distance);
-                uv = LocalUv(point);
-            }
-            else
+            if (!gripping || method != CleanMethod.Tweezers || seconds <= 0)
             {
                 if (!shell.Raycast(ray, out var hit, 10) ||
                     Physics.Raycast(ray, out var blocker, Mathf.Max(0, hit.distance - .003f),
@@ -114,10 +120,14 @@ namespace BorderRepair.RepairProps
                     return false;
                 }
                 point = hit.point;
-                uv = LocalUv(point);
             }
 
-            if (!KelpRemoved && (gripping || Vector2.Distance(uv, KelpEnd) <= .086f))
+            // Pick the visible tip rather than the mesh hit under it, which can be on a raised rib.
+            Vector2 coverA = camera.WorldToScreenPoint(inside.TransformPoint(shellBounds.center - Vector3.right * shellBounds.extents.x));
+            Vector2 coverB = camera.WorldToScreenPoint(inside.TransformPoint(shellBounds.center + Vector3.right * shellBounds.extents.x));
+            float coverPixels = Vector2.Distance(coverA, coverB);
+            Vector2 tip = camera.WorldToScreenPoint(GripPoint);
+            if (!KelpRemoved && (gripping || Vector2.Distance(screen, tip) <= Mathf.Max(5f, coverPixels * .066f)))
             {
                 if (method != CleanMethod.Tweezers)
                 {
@@ -125,14 +135,12 @@ namespace BorderRepair.RepairProps
                     return true;
                 }
                 if (seconds <= 0) { result = ClinicCleaningController.WipeResult.Removed; return true; }
+                var plane = new Plane(inside.forward, GripPoint);
+                if (!plane.Raycast(ray, out float distance)) { Release(); return true; }
+                point = ray.GetPoint(distance);
+                Vector2 uv = LocalUv(point);
                 if (!gripping)
                 {
-                    // Measure travel against the same plane from the first frame, including when
-                    // the initial picking ray touches the side of a raised rib.
-                    var plane = new Plane(inside.forward, GripPoint);
-                    if (!plane.Raycast(ray, out float distance)) return true;
-                    point = ray.GetPoint(distance);
-                    uv = LocalUv(point);
                     gripping = true;
                     grabPoint = uv;
                 }
@@ -151,9 +159,7 @@ namespace BorderRepair.RepairProps
             bool touchedSalt = false, removed = false;
             // The rays can hit a rib in front of the grain, so measure the sweep on the
             // projected crystals. Radius still follows the real cover when the player zooms.
-            Vector2 coverA = camera.WorldToScreenPoint(inside.TransformPoint(shellBounds.center - Vector3.right * shellBounds.extents.x));
-            Vector2 coverB = camera.WorldToScreenPoint(inside.TransformPoint(shellBounds.center + Vector3.right * shellBounds.extents.x));
-            float radius = Mathf.Max(6f, Vector2.Distance(coverA, coverB) * SaltRadius);
+            float radius = Mathf.Max(6f, coverPixels * SaltRadius);
             Vector2 from = saltStroke && Vector2.Distance(screen, previousSalt) < radius * 3 ? previousSalt : screen;
             for (int i = 0; i < grains.Count; i++)
             {
@@ -217,30 +223,13 @@ namespace BorderRepair.RepairProps
             var kelpColor = Material("Dried kelp", new Color(.19f, .27f, .082f), .3f);
             var kelpEdge = Material("Dried kelp fold", new Color(.49f, .57f, .25f), .35f);
             var paleSalt = Material("Marine salt", new Color(.92f, .93f, .85f), .23f);
-            var silt = Material("Dark silt stain", new Color(.19f, .23f, .141f), .06f);
-            var waterMark = Material("Dry tide mark", new Color(.42f, .42f, .28f), .08f);
-            var waterEdge = Material("Dry tide mark edge", new Color(.62f, .61f, .42f), .08f);
-
-            var leaf = new[] { new Vector2(.15f,.12f), new Vector2(.21f,.145f), new Vector2(.28f,.185f), new Vector2(.31f,.205f),
+            var leaf = new[] { new Vector2(.245f,.161f), new Vector2(.28f,.185f), new Vector2(.31f,.205f),
                 new Vector2(.35f,.19f), new Vector2(.37f,.22f), KelpEnd };
-            kelp = Ribbon("RX_KelpStrip", decoration, leaf, new[] { .010f, .027f, .047f, .057f, .040f, .028f, .010f }, .0042f, kelpColor);
-            Ribbon("Fold", kelp, leaf.Skip(1).ToArray(), new[] { .004f, .013f, .011f, .007f, .005f, .002f }, .0052f, kelpEdge);
+            kelp = Ribbon("RX_KelpStrip", decoration, leaf, new[] { .006f, .022f, .034f, .027f, .019f, .006f },
+                .0042f, kelpColor, OnShell);
+            Ribbon("Fold", kelp, leaf.Skip(1).ToArray(), new[] { .003f, .009f, .007f, .004f, .001f },
+                .0052f, kelpEdge, OnShell);
             kelpTip = OnShell(KelpEnd, .0045f);
-
-            var line = new Vector2[37];
-            var widths = new float[line.Length];
-            for (int i = 0; i < line.Length; i++)
-            {
-                float t = i / (float)(line.Length - 1);
-                line[i] = new Vector2(Mathf.Lerp(.072f,.89f,t), .225f + .10f * t + Mathf.Sin(t * 8.7f) * .022f
-                    + (Mathf.PerlinNoise(t * 17f, 3f) - .5f) * .038f);
-                widths[i] = Mathf.Lerp(.018f, .033f, Mathf.PerlinNoise(t * 13f, 9f)) * Mathf.Sin(Mathf.PI * t);
-            }
-            tide = Ribbon("RX_DryTideMark", decoration, line, widths, .0007f, waterMark);
-            var stainLine = line.Select(p => p - Vector2.up * .025f).ToArray();
-            Ribbon("RX_SiltDeposit", tide, stainLine, widths.Select(w => w * 1.18f).ToArray(), .0009f, silt);
-            Ribbon("Mineral edge", tide, line.Select(p => p + Vector2.up * .014f).ToArray(),
-                widths.Select(w => w * .32f).ToArray(), .0012f, waterEdge);
 
             var rng = new System.Random(2317);
             for (int i = 0; i < 39; i++)
@@ -269,60 +258,6 @@ namespace BorderRepair.RepairProps
             Render("RX_SaltCrystals", decoration, saltMesh, paleSalt).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        void BuildBarnacles(Mesh exteriorSkin)
-        {
-            var chalk = Material("Barnacle shell · weathered flutes", new Color(.73f, .69f, .55f), .18f);
-            var interior = Material("Barnacle shell · empty interior", new Color(.27f, .24f, .169f), .15f);
-            var vertices = new List<Vector3>();
-            var shellTriangles = new List<int>();
-            var holeTriangles = new List<int>();
-            var colonies = new[]
-            {
-                (new Vector2(.17f, .146f), .032f, .020f), (new Vector2(.212f, .143f), .023f, .014f),
-                (new Vector2(.235f, .174f), .017f, .012f), (new Vector2(.152f, .202f), .025f, .016f),
-                (new Vector2(.195f, .204f), .015f, .010f), (new Vector2(.295f, .118f), .010f, .008f),
-            };
-            const int sides = 12;
-            for (int index = 0; index < colonies.Length; index++)
-            {
-                var (uv, radius, height) = colonies[index];
-                if (!ExteriorPoint(exteriorSkin, uv, out var center)) continue;
-                radius *= shellBounds.size.x;
-                height *= shellBounds.size.x;
-                int start = vertices.Count;
-                for (int ring = 0; ring < 4; ring++)
-                for (int side = 0; side < sides; side++)
-                {
-                    float angle = (side + index * .6f) * Mathf.PI * 2 / sides;
-                    float ridge = side % 2 == 0 ? 1f : .83f;
-                    float scale = ring == 0 ? 1f : ring == 1 ? .62f : ring == 2 ? .40f : .23f;
-                    var point = new Vector3(Mathf.Cos(angle), -Mathf.Sin(angle) * .88f, 0);
-                    float lift = ring == 0 ? 0 : ring == 3 ? height * .22f : height * (1f + .10f * Mathf.Sin(side * 2.3f));
-                    vertices.Add(center + point * (scale * radius * ridge) + Vector3.back * lift);
-                }
-                for (int ring = 0; ring < 3; ring++)
-                for (int side = 0; side < sides; side++)
-                {
-                    int a = start + ring * sides + side;
-                    int b = start + ring * sides + (side + 1) % sides;
-                    var triangles = ring == 2 ? holeTriangles : shellTriangles;
-                    triangles.AddRange(new[] { a, b, a + sides, b, b + sides, a + sides });
-                }
-                int floor = vertices.Count;
-                vertices.Add(center + Vector3.back * (height * .19f));
-                for (int i = 0; i < sides; i++)
-                    holeTriangles.AddRange(new[] { start + 3 * sides + i, start + 3 * sides + (i + 1) % sides, floor });
-            }
-            var mesh = new Mesh { name = "Empty barnacle shells", vertices = vertices.ToArray(), subMeshCount = 2 };
-            mesh.SetTriangles(shellTriangles, 0);
-            mesh.SetTriangles(holeTriangles, 1);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            assets.Add(mesh);
-            barnacles = Render("RX_BarnacleShells", exterior, mesh, chalk);
-            barnacles.GetComponent<MeshRenderer>().sharedMaterials = new[] { chalk, interior };
-        }
-
         void WriteGrain(int index)
         {
             var grain = grains[index];
@@ -335,7 +270,7 @@ namespace BorderRepair.RepairProps
             saltVertices[offset + 4] = grain.center + Vector3.forward * (s * .82f);
         }
 
-        Transform Ribbon(string name, Transform parent, Vector2[] line, float[] widths, float lift, Material material)
+        Transform Ribbon(string name, Transform parent, Vector2[] line, float[] widths, float lift, Material material, System.Func<Vector2, float, Vector3> sample)
         {
             var vertices = new Vector3[line.Length * 2];
             var triangles = new List<int>();
@@ -343,8 +278,8 @@ namespace BorderRepair.RepairProps
             {
                 var direction = (line[Mathf.Min(i + 1, line.Length - 1)] - line[Mathf.Max(i - 1, 0)]).normalized;
                 var cross = new Vector2(-direction.y, direction.x) * widths[i];
-                vertices[i * 2] = OnShell(line[i] - cross, lift);
-                vertices[i * 2 + 1] = OnShell(line[i] + cross, lift);
+                vertices[i * 2] = sample(line[i] - cross, lift);
+                vertices[i * 2 + 1] = sample(line[i] + cross, lift);
                 if (i == 0) continue;
                 int j = i * 2;
                 triangles.AddRange(new[] { j - 2, j, j - 1, j - 1, j, j + 1 });
@@ -421,6 +356,11 @@ namespace BorderRepair.RepairProps
             {
                 if (bench != null) bench.UnregisterServiceTool(tweezers);
                 Destroy(tweezers.gameObject);
+            }
+            if (waterCloth != null)
+            {
+                if (bench != null) bench.UnregisterServiceTool(waterCloth);
+                Destroy(waterCloth.gameObject);
             }
             foreach (var asset in assets) Destroy(asset);
         }

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using BorderRepair.Cleaning;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -7,83 +6,117 @@ namespace BorderRepair.RepairProps
 {
     public sealed partial class ReceiverMarineDebris
     {
-        Transform exterior, mountedCover;
-
-        void BuildExterior(CleanableSurface cover)
+        static readonly string[] BodySurfaces =
         {
-            mountedCover = cover.Target.transform;
-            var skin = ExteriorSkin(cover.CleaningMesh);
-            assets.Add(skin);
-            exterior = new GameObject("RX_OuterCoverPatina").transform;
-            exterior.SetParent(mountedCover, false);
-            exterior.gameObject.layer = mountedCover.gameObject.layer;
+            "RX_FrontShell", "RX_RearShell", "RX_SideRail_L", "RX_SideRail_R",
+            "RX_CornerGuard_L", "RX_CornerGuard_R", "RX_BottomFoot", "RX_GrilleFrame",
+            "RX_HousingInner", "RX_InnerCarrier", "RX_BatteryCassette",
+        };
+        static readonly int ClosedToReceiver = Shader.PropertyToID("_ClosedToReceiver");
+        readonly HashSet<Transform> bodyDecoration = new HashSet<Transform>();
+        Transform exterior, mountedCover, chassisKelp;
 
-            var patina = Material("Weathered saltwater line", Color.white, .13f);
-            patina.SetTexture("_BaseMap", Resources.Load<Texture2D>("ReceiverOuterWaterline"));
-            patina.SetFloat("_Surface", 1);
-            patina.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            patina.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-            patina.SetFloat("_ZWrite", 0);
-            patina.SetOverrideTag("RenderType", "Transparent");
-            patina.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            // Draw under the removable dust, grease and glue overlays.
-            patina.renderQueue = (int)RenderQueue.Transparent - 10;
-            var stain = Render("RX_ExteriorWaterline", exterior, skin, patina);
-            stain.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
-            BuildBarnacles(skin);
+        public Transform Tide => exterior;
+        public Transform ChassisKelp => chassisKelp;
+
+        void BuildAssemblyTraces()
+        {
+            var flow = bridge.Flow;
+            mountedCover = flow.GetObject("RX_RearCover");
+            var cover = mountedCover != null ? mountedCover.GetComponent<MeshFilter>() : null;
+            var shader = Resources.Load<Shader>("ReceiverFloodPatina");
+            var texture = Resources.Load<Texture2D>("ReceiverOuterWaterline");
+            if (cover == null || cover.sharedMesh == null || shader == null || texture == null) return;
+
+            Matrix4x4 receiverSpace = transform.worldToLocalMatrix;
+            Matrix4x4 coverSpace = receiverSpace * cover.transform.localToWorldMatrix;
+            var unit = new Bounds(coverSpace.MultiplyPoint3x4(cover.sharedMesh.bounds.center), Vector3.zero);
+            IncludeBounds(ref unit, cover.sharedMesh.bounds, coverSpace);
+            foreach (string name in new[] { "RX_FrontShell", "RX_RearShell" })
+            {
+                var face = flow.GetObject(name)?.GetComponent<MeshFilter>();
+                if (face != null && face.sharedMesh != null)
+                    IncludeBounds(ref unit, face.sharedMesh.bounds, receiverSpace * face.transform.localToWorldMatrix);
+            }
+
+            floodedBounds = unit;
+            bodyWipes = new WipeVolume(unit, "Receiver body water marks");
+            coverWipes = new WipeVolume(unit, "Receiver cover water marks");
+            assets.Add(bodyWipes.Texture);
+            assets.Add(coverWipes.Texture);
+
+            var patina = new Material(shader) { name = "Receiver saltwater patina" };
+            assets.Add(patina);
+            patina.SetTexture("_BaseMap", texture);
+            patina.SetVector("_UnitMin", unit.min);
+            patina.SetVector("_UnitSize", unit.size);
+
+            // The cover's parking proxy uses the same mesh and local frame. Preserve this matrix as it moves.
+            exterior = AddWaterline(cover, patina, coverSpace, coverWipes);
+            foreach (string name in BodySurfaces)
+            {
+                var part = flow.GetObject(name)?.GetComponent<MeshFilter>();
+                if (part == null || part.sharedMesh == null) continue;
+                bodyDecoration.Add(AddWaterline(part, patina, receiverSpace * part.transform.localToWorldMatrix, bodyWipes));
+            }
+
+            var battery = flow.GetObject("RX_BatteryCassette")?.GetComponent<MeshCollider>();
+            if (battery != null && battery.sharedMesh != null) BuildChassisKelp(battery);
         }
 
-        // Work in cover space, on the exposed -Z faces only. The UVs stay attached as the cover flips.
-        Mesh ExteriorSkin(Mesh cover)
+        static void IncludeBounds(ref Bounds unit, Bounds mesh, Matrix4x4 toReceiver)
         {
-            var vertices = cover.vertices;
-            var triangles = cover.triangles;
-            var bounds = cover.bounds;
-            var uvs = new Vector2[vertices.Length];
-            for (int i = 0; i < vertices.Length; i++)
+            for (int i = 0; i < 8; i++)
             {
-                Vector3 v = vertices[i];
-                uvs[i] = new Vector2((v.x - bounds.min.x) / bounds.size.x, (v.y - bounds.min.y) / bounds.size.y);
-                vertices[i].z -= .00012f;
+                var corner = new Vector3((i & 1) == 0 ? mesh.min.x : mesh.max.x,
+                    (i & 2) == 0 ? mesh.min.y : mesh.max.y, (i & 4) == 0 ? mesh.min.z : mesh.max.z);
+                unit.Encapsulate(toReceiver.MultiplyPoint3x4(corner));
             }
-            var outside = new List<int>();
-            for (int i = 0; i < triangles.Length; i += 3)
-            {
-                int a = triangles[i], b = triangles[i+1], c = triangles[i+2];
-                var normal = Vector3.Cross(vertices[b] - vertices[a], vertices[c] - vertices[a]).normalized;
-                if (normal.z > -.65f || (vertices[a].z + vertices[b].z + vertices[c].z) / 3f > bounds.center.z) continue;
-                outside.Add(a);
-                outside.Add(b);
-                outside.Add(c);
-            }
-            var mesh = new Mesh { name = "Rear cover outside", vertices = vertices, uv = uvs };
-            mesh.SetTriangles(outside, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            return mesh;
         }
 
-        // Choose the outermost hit at this point. This also works while the parked collider is disabled.
-        static bool ExteriorPoint(Mesh skin, Vector2 uv, out Vector3 point)
+        Transform AddWaterline(MeshFilter source, Material patina, Matrix4x4 closedPose, WipeVolume wipes)
         {
-            point = default;
-            var bounds = skin.bounds;
-            Vector2 xy = new Vector2(Mathf.Lerp(bounds.min.x, bounds.max.x, uv.x), Mathf.Lerp(bounds.min.y, bounds.max.y, uv.y));
-            var vertices = skin.vertices;
-            var triangles = skin.triangles;
-            float lowest = float.PositiveInfinity;
-            for (int i = 0; i < triangles.Length; i += 3)
+            waterParts.Add(source.transform, closedPose);
+            var layer = Render("RX_Waterline_" + source.name, source.transform, source.sharedMesh, patina);
+            layer.gameObject.layer = source.gameObject.layer;
+            var renderer = layer.GetComponent<MeshRenderer>();
+            var materials = new Material[source.sharedMesh.subMeshCount];
+            for (int i = 0; i < materials.Length; i++) materials[i] = patina;
+            renderer.sharedMaterials = materials;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            // The waterline samples the closed assembly, regardless of subsequent part or camera motion.
+            var properties = new MaterialPropertyBlock();
+            properties.SetMatrix(ClosedToReceiver, closedPose);
+            properties.SetTexture(WipeMask, wipes.Texture);
+            renderer.SetPropertyBlock(properties);
+            return layer;
+        }
+
+        void BuildChassisKelp(MeshCollider battery)
+        {
+            var holder = battery.transform;
+            var bounds = battery.sharedMesh.bounds;
+            Physics.SyncTransforms();
+            Vector3 OnBattery(Vector2 uv, float lift)
             {
-                Vector3 a = vertices[triangles[i]], u = vertices[triangles[i+1]]-a, v = vertices[triangles[i+2]]-a;
-                float det = u.x*v.y - u.y*v.x;
-                if (Mathf.Abs(det) < 1e-12f) continue;
-                float s = ((xy.x-a.x)*v.y - (xy.y-a.y)*v.x)/det;
-                float t = (u.x*(xy.y-a.y) - u.y*(xy.x-a.x))/det;
-                if (s >= 0 && t >= 0 && s+t <= 1f) lowest = Mathf.Min(lowest, a.z + s*u.z + t*v.z);
+                var point = new Vector3(Mathf.Lerp(bounds.min.x, bounds.max.x, uv.x),
+                    Mathf.Lerp(bounds.min.y, bounds.max.y, uv.y), bounds.min.z - .04f);
+                var ray = new Ray(holder.TransformPoint(point), holder.forward);
+                point.z = battery.Raycast(ray, out var hit, 1f) ? holder.InverseTransformPoint(hit.point).z : bounds.min.z;
+                point.z -= lift;
+                return point;
             }
-            if (float.IsPositiveInfinity(lowest)) return false;
-            point = new Vector3(xy.x, xy.y, lowest);
-            return true;
+
+            var strip = Material("Kelp under the battery rim", new Color(.30f, .38f, .105f), .28f);
+            var fold = Material("Faded kelp fold", new Color(.56f, .65f, .25f), .32f);
+            strip.SetFloat("_Cull", (float)CullMode.Off);
+            fold.SetFloat("_Cull", (float)CullMode.Off);
+            var path = new[] { new Vector2(.94f,.64f), new Vector2(.88f,.66f), new Vector2(.80f,.64f),
+                new Vector2(.74f,.60f), new Vector2(.69f,.62f) };
+            chassisKelp = Ribbon("RX_ChassisKelp", holder, path, new[] { .008f, .028f, .032f, .019f, .003f },
+                .0021f, strip, OnBattery);
+            Ribbon("Fold", chassisKelp, path, new[] { .003f, .007f, .009f, .004f, .001f }, .0028f, fold, OnBattery);
+            chassisKelp.gameObject.SetActive(false);
         }
     }
 }
