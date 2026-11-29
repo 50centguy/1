@@ -117,16 +117,35 @@ namespace BorderRepair.TwoNight
         void ShowDialogue()
         {
             dialogueIndex = 0;
-            activeDialogue = clinic == null ? Lines : new[] { station.Session.CurrentCase.customerName + "：" + station.Session.CurrentCase.customerStatement };
-            dialogueText.text = activeDialogue[0];
+            if (clinic == null) activeDialogue = Lines;
+            else
+            {
+                var customer = station.Session.CurrentCase;
+                var pages = (customer.customerStatement ?? "").Split(new[] { "\r\n", "\n" }, System.StringSplitOptions.RemoveEmptyEntries);
+                activeDialogue = new string[Mathf.Max(1, pages.Length)];
+                string speaker = pages.Length > 1 ? customer.customerName.Split('·')[0].Trim() : customer.customerName;
+                for (int i = 0; i < activeDialogue.Length; i++)
+                    activeDialogue[i] = speaker + "：" + (i < pages.Length ? pages[i] : "");
+            }
             dialogue.SetActive(true);
+            ShowDialoguePage();
         }
 
         void NextLine()
         {
             dialogueIndex++;
             if (dialogueIndex >= activeDialogue.Length) { dialogue.SetActive(false); return; }
-            dialogueText.text = activeDialogue[dialogueIndex];
+            ShowDialoguePage();
+        }
+
+        void ShowDialoguePage()
+        {
+            string page = activeDialogue[dialogueIndex];
+            var face = dialogueText.font;
+            if (face != null && face.dynamic)
+                face.RequestCharactersInTexture(page, dialogueText.fontSize, dialogueText.fontStyle);
+            dialogueText.text = page;
+            dialogueText.SetAllDirty();
         }
 
         void ShowLedger()

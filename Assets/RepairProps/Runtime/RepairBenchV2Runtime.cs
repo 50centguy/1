@@ -414,6 +414,19 @@ namespace BorderRepair.RepairProps
         bool Cleaning => cleaning != null && cleaning.Cleaning;
         public bool StagedCleaning => cleaning != null && cleaning.StagedCleaning;
 
+        internal void RegisterServiceTool(RepairBenchProp prop)
+        {
+            prop.Initialize(benchFront);
+            props.Add(prop);
+            trayOrder = null;
+        }
+
+        internal void UnregisterServiceTool(RepairBenchProp prop)
+        {
+            props.Remove(prop);
+            trayOrder = null;
+        }
+
         void ShowCleaningTools()
         {
             if (cleaning == null) return;

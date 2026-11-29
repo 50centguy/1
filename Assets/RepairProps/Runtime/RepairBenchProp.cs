@@ -167,6 +167,8 @@ namespace BorderRepair.RepairProps
                 {
                     case RepairBenchPropKind.Tool:
                         if (CradledLoupe) return label + " · 点击拿起，右键放回";
+                        if (IsCleaner && Method == BorderRepair.Cleaning.CleanMethod.Tweezers)
+                            return "镊子 · 按住海带露出的一端，沿槽拉出";
                         if (IsCleaner && RepairBenchV2Runtime.Current != null && RepairBenchV2Runtime.Current.StagedCleaning)
                             return BorderRepair.TwoNight.ClinicCleaningController.MethodLabel(Method) + " · 点击拿起，按住左键清理";
                         return label + (painter ? " · 点击打开 / 收起外观涂装" : cleaner ? " · 点击拿起，按住左键清理" : hasTool ? " · 点击拿起" : " · 点击换成空手检查");

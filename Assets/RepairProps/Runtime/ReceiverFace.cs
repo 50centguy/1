@@ -270,7 +270,7 @@ namespace BorderRepair.RepairProps
             switch (Page)
             {
                 case 0: SignalPage(now); break;
-                case 1: Set("约定呼叫", "2/3", "02:10", "原时段已保留"); break;
+                case 1: Set("约定呼叫", "2/3", ReceiverIntake.CallTime, "原时段已保留"); break;
                 default:
                     UpdateRebootLines();
                     Set("电池  71%", "3/3", UptimeText(), runLine);

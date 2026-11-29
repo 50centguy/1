@@ -430,7 +430,8 @@ namespace BorderRepair.RepairProps
                 id = "clean"; chip = "清洁中";
                 string tool = BorderRepair.TwoNight.ClinicCleaningController.MethodLabel(cleaning.Method);
                 main = cleaning.StagedCleaning ? "手上 " + tool : "已清除 " + cleaning.Progress.ToString("P0") + "　手上 " + tool;
-                sub = cleaning.StagedCleaning ? "按住左键擦拭　·　转动外壳检查　·　右键放下"
+                sub = cleaning.Method == BorderRepair.Cleaning.CleanMethod.Tweezers ? "按住露出的一端　·　沿槽拉出　·　右键放下"
+                    : cleaning.StagedCleaning ? "按住左键擦拭　·　转动外壳检查　·　右键放下"
                     : cleaning.Advice ?? "吹尘刷 · 灰尘　溶剂瓶 · 血迹油污　刮刀 · 胶痕　右键放下";
             }
             else if (next != null && next.kind == PropCommandKind.Measure && owner.Gesture != null && owner.Gesture.Current == next)
@@ -1000,12 +1001,14 @@ namespace BorderRepair.RepairProps
             Transform source = parked != null && parked.gameObject.activeInHierarchy ? parked : owner.Flow.GetObject(target);
             if (source == null) return meshList;
             var attachments = parked == source ? null : Attachments(target);
+            var residue = parked == source && target == "RX_RearCover" ? owner.GetComponent<ReceiverMarineDebris>() : null;
             source.GetComponentsInChildren(meshFilters);
             foreach (var filter in meshFilters)
             {
                 filter.TryGetComponent<Renderer>(out var renderer);
                 if (filter.sharedMesh == null || renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
                 if (attachments != null && UnderAttachment(attachments, source, filter.transform)) continue;
+                if (residue != null && residue.OwnsDecoration(filter.transform)) continue;
                 meshList.Add((filter, renderer));
             }
             meshFilters.Clear();

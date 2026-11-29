@@ -14,6 +14,14 @@ using UnityEngine.UI;
 
 namespace BorderRepair.TwoNight
 {
+    public interface IBenchCleaningDetail
+    {
+        bool CanUseTweezers { get; }
+        bool TryWork(Camera camera, Vector2 screen, CleanMethod method, float seconds,
+            out ClinicCleaningController.WipeResult result, out Vector3 point);
+        void Release();
+    }
+
     /// <summary>Optional customer-item cleaning. Adds no mechanical repair step, income or save-format changes.</summary>
     [DefaultExecutionOrder(-120)]
     public sealed class ClinicCleaningController : MonoBehaviour
@@ -31,17 +39,26 @@ namespace BorderRepair.TwoNight
         /// <summary>What the cleaning tool works with: the blower brush for dust, the solvent bottle for blood and oil, the
         /// scraper for glue. Set by whichever of the three the player takes from the bench.</summary>
         public CleanMethod Method { get; private set; } = CleanMethod.Cloth;
-        public void SetMethod(CleanMethod method) { if (CanUseMethod(method)) Method = method; }
+        public void SetMethod(CleanMethod method)
+        {
+            if (!CanUseMethod(method) || Method == method) return;
+            detail?.Release();
+            Method = method;
+        }
+        IBenchCleaningDetail detail;
+        bool detailActive;
         CleanableSurface stagedSurface;
         public bool StagedCleaning => stagedSurface != null;
         public bool CanUseMethod(CleanMethod method)
         {
             if (method == CleanMethod.Any) return false;
+            if (method == CleanMethod.Tweezers) return StagedCleaning && detail?.CanUseTweezers == true;
             if (!StagedCleaning || method == CleanMethod.Cloth) return true;
             if (!stagedSurface.Dirt.AuthoredPatchCleared(DirtKind.Dust)) return false;
             return method == CleanMethod.Solvent || stagedSurface.Dirt.AuthoredPatchCleared(DirtKind.Oil);
         }
-        public static string MethodLabel(CleanMethod method) => method == CleanMethod.Solvent ? "溶剂瓶" : method == CleanMethod.Scraper ? "刮刀" : "吹尘刷";
+        public static string MethodLabel(CleanMethod method) => method == CleanMethod.Solvent ? "溶剂瓶" :
+            method == CleanMethod.Scraper ? "刮刀" : method == CleanMethod.Tweezers ? "镊子" : "吹尘刷";
         public static string KindLabel(DirtKind kind) => kind == DirtKind.Blood ? "血迹" : kind == DirtKind.Oil ? "油污" : kind == DirtKind.Glue ? "胶痕" : "灰尘";
         /// <summary>What the brush is on that the method in hand barely moves, and what to switch to; null when all is well.</summary>
         public string Advice { get; private set; }
@@ -145,11 +162,17 @@ namespace BorderRepair.TwoNight
                 // In the room C is the walker's crouch: only refuse out loud at the bench, on an item that can be cleaned.
                 if (!SetCleaning(wanted) && wanted && Clinic.ConsoleOpen && surfaces.Length > 0) Deny(UnavailableReason);
             }
+            if (Cleaning && !CanUseMethod(Method)) { SetCleaning(false); Method = CleanMethod.Cloth; }
             bool held = Cleaning && RepairInput.LeftHeld && !RepairInput.RightHeld && !RepairInput.PointerOverUI;
             bool pressed = held && !wasHeld;
             wasHeld = held;
             if (held) WipeAt(RepairInput.PointerPosition, Mathf.Min(Time.unscaledDeltaTime, .1f));
-            else { stroke = false; previousSurface = null; }
+            else
+            {
+                stroke = detailActive = false;
+                previousSurface = null;
+                detail?.Release();
+            }
             UpdateStrokeFeedback(held, pressed);
             UpdatePresentation(held);
             if (ui != null)
@@ -173,7 +196,9 @@ namespace BorderRepair.TwoNight
         void Bind(GameObject item)
         {
             foreach (var surface in surfaces) Unsubscribe(surface);
+            detail?.Release();
             mounted = item;
+            detail = item != null ? item.GetComponents<MonoBehaviour>().OfType<IBenchCleaningDetail>().FirstOrDefault() : null;
             surfaces = item != null ? item.GetComponentsInChildren<CleanableSurface>(true)
                 .Where(s => s.Ready && s.Target.gameObject.activeInHierarchy).ToArray() : Array.Empty<CleanableSurface>();
             occluders = item != null ? item.GetComponentsInChildren<CleaningOccluder>(true) : Array.Empty<CleaningOccluder>();
@@ -202,6 +227,8 @@ namespace BorderRepair.TwoNight
             if (Clinic == null || Clinic.Station == null) return false;
             var station = Clinic.Station;
             LastWipe = WipeResult.None; Advice = null;
+            detailActive = false;
+            detail?.Release();
             noEffectTime = 0;
             if (value)
             {
@@ -223,7 +250,20 @@ namespace BorderRepair.TwoNight
         /// <summary>Same path used by real input and acceptance tests. No cleaning through UI or room occluders.</summary>
         public bool WipeAt(Vector2 screen, float deltaSeconds)
         {
-            if (!float.IsFinite(deltaSeconds) || deltaSeconds <= 0 || !TryGetCleaningHit(screen,out var closest,out var hit))
+            if (!float.IsFinite(deltaSeconds) || deltaSeconds <= 0) return false;
+            detailActive = TryDetail(screen, Mathf.Min(deltaSeconds, .1f), out var result, out var point);
+            if (detailActive)
+            {
+                stroke = false;
+                previousSurface = hitSurface = null;
+                lastHitPoint = point;
+                lastRemaining = .4f;
+                Advice = null;
+                LastWipe = result;
+                if (result == WipeResult.None || result == WipeResult.Removed) hintUntil = 0;
+                return result == WipeResult.Removed;
+            }
+            if (Method == CleanMethod.Tweezers || !TryGetCleaningHit(screen,out var closest,out var hit))
             { stroke = false; previousSurface = null; LastWipe = Classify(screen); return false; }
             Vector2 uv = hit.textureCoord2;
             hitSurface = closest; lastHitPoint = hit.point; lastRemaining = closest.RemainingAt(uv);
@@ -264,8 +304,20 @@ namespace BorderRepair.TwoNight
             return WipeResult.Miss;
         }
 
+        bool TryDetail(Vector2 screen, float seconds, out WipeResult result, out Vector3 point)
+        {
+            result = WipeResult.None;
+            point = default;
+            if (detail == null || !Cleaning || !Available || !float.IsFinite(screen.x) || !float.IsFinite(screen.y) || IsOverUi(screen)) return false;
+            var camera = Clinic.Station.Inspector.ViewCamera;
+            if (!camera.pixelRect.Contains(screen)) return false;
+            Physics.SyncTransforms();
+            return detail.TryWork(camera, screen, Method, seconds, out result, out point);
+        }
+
         WipeResult Hover(Vector2 screen)
         {
+            if (TryDetail(screen, 0, out var result, out _)) { Advice = null; return result; }
             if (!TryGetCleaningHit(screen, out var closest, out var hit)) { Advice = null; return Classify(screen); }
             Advice = StagedCleaning ? null : AdviceFor(Method, closest.KindAt(hit.textureCoord2));
             return closest.RemainingAt(hit.textureCoord2) > .01f ? WipeResult.Removed : WipeResult.AlreadyClean;
@@ -335,7 +387,7 @@ namespace BorderRepair.TwoNight
             else if (held)
             {
                 noEffectTime += dt;
-                if (pressed && AllClean) Deny("已经全部干净了。按 C 退出清洁。");
+                if (pressed && AllClean && !detailActive) Deny("已经全部干净了。按 C 退出清洁。");
                 else if (LastWipe == WipeResult.Blocked && (pressed || noEffectTime > NoEffectDeny)) Deny("这里不能擦：屏幕、标签和封条要保留。");
                 else if (LastWipe == WipeResult.Resisted && noEffectTime > NoEffectDeny) Deny("这块没擦动。");
                 else if (LastWipe == WipeResult.AlreadyClean && noEffectTime > NoEffectDeny) Deny("这里已经干净了，换个地方擦。");

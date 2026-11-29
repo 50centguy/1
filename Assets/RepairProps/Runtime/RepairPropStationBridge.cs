@@ -120,6 +120,12 @@ namespace BorderRepair.RepairProps
                 ReceiverShellCleaning.Apply(this, clinic);
                 BenchPresentation = gameObject.AddComponent<RepairPropBenchPresentation>();
                 BenchPresentation.Initialize(flow, clinic);
+                if (BenchPresentation.ReceiverRestorationBench)
+                {
+                    gameObject.AddComponent<ReceiverMarineDebris>().Configure(this);
+                    var cleaning = FindFirstObjectByType<BorderRepair.TwoNight.ClinicCleaningController>();
+                    if (cleaning != null && cleaning.Clinic == clinic) cleaning.RefreshMountedSurfaces();
+                }
                 Labels = gameObject.AddComponent<RepairPropLabels>();
                 Labels.Initialize(this);
             }

@@ -5,7 +5,7 @@ namespace BorderRepair.RepairProps
 {
     // The receiver's hologram: with the top strip deployed and the set powered, the light curtain above it shows a live,
     // larger view of the page the LCD is on: the spectrum around channel 07-B with the lock marker (page 1), the call
-    // schedule on a 24 h line with 02:10 marked (page 2), the battery and running time (page 3). The baked curtain
+    // schedule on a 24 h line with the original call time marked (page 2), the battery and running time (page 3). The baked curtain
     // pictures (a fixed "LOCK" or "NO SIGNAL") are hidden while it runs. Symptoms only, like the LCD.
     public sealed partial class ReceiverFace
     {
@@ -124,11 +124,11 @@ namespace BorderRepair.RepairProps
                 var l = HL(cp, font, 12, GX + GW * h / 24f - 12, lineY + 6, 24, 14, TextAnchor.UpperCenter);
                 l.text = h.ToString("00"); l.color = new Color(HoloCyan.r, HoloCyan.g, HoloCyan.b, .7f);
             }
-            float callX = GX + GW * (2f + 10f / 60f) / 24f;
+            float callX = GX + GW * ReceiverIntake.CallHour / 24f;
             HB(cp, "Call", callX - 1, GY + 22, 2, lineY - GY - 22, HoloAmber, .95f);
             HB(cp, "CallDot", callX - 3, lineY - 2, 6, 6, HoloAmber, 1f);
-            callLabel = HL(cp, font, 12, callX - 2, GY + 6, 90, 14, TextAnchor.UpperLeft);
-            callLabel.text = "02:10  每日"; callLabel.color = HoloAmber;
+            callLabel = HL(cp, font, 12, Mathf.Clamp(callX - 2, GX, GX + GW - 90), GY + 6, 90, 14, TextAnchor.UpperLeft);
+            callLabel.text = ReceiverIntake.CallTime + "  每日"; callLabel.color = HoloAmber;
             // Page 3: the battery.
             var bp = pageGroups[2];
             float bx = GX + 18, by = GY + 26, bw = 118, bh = 46;
@@ -207,22 +207,22 @@ namespace BorderRepair.RepairProps
                     HSet("BRS-RX7", "启动", "自检…", rebootLine, "全息投影  校准");
                     break;
                 case 0:
-                    if (Scanning) { HSet("CH 07-B  147.300", "1/3 信号", "SCAN", "扫描中 " + ScanDots[Mathf.FloorToInt((scanUntil - now) * 5) % 8], "约定呼叫  02:10"); break; }
+                    if (Scanning) { HSet("CH 07-B  147.300", "1/3 信号", "SCAN", "扫描中 " + ScanDots[Mathf.FloorToInt((scanUntil - now) * 5) % 8], "约定呼叫  " + ReceiverIntake.CallTime); break; }
                     switch (fault)
                     {
-                        case "board": HSet("CH 07-B  147.300", "1/3 信号", "--- dB", "NO SIGNAL  无信号 未锁定", "约定呼叫  02:10"); break;
+                        case "board": HSet("CH 07-B  147.300", "1/3 信号", "--- dB", "NO SIGNAL  无信号 未锁定", "约定呼叫  " + ReceiverIntake.CallTime); break;
                         case "coax":
                             bool lost = Mathf.Repeat(now, 4.2f) > 3.0f;
                             HSet("CH 07-B  147.300", "1/3 信号", Db[38 + Mathf.FloorToInt(Mathf.PerlinNoise(now * .7f, .3f) * 5)],
-                                lost ? "LOST  失锁 重新搜索…" : "LOCK  信号弱 已锁定", "约定呼叫  02:10");
+                                lost ? "LOST  失锁 重新搜索…" : "LOCK  信号弱 已锁定", "约定呼叫  " + ReceiverIntake.CallTime);
                             break;
                         default:
-                            HSet("CH 07-B  147.300", "1/3 信号", Db[10 + Mathf.FloorToInt(Mathf.PerlinNoise(now * .5f, .7f) * 2)], "LOCK  已锁定 接收稳定", "约定呼叫  02:10");
+                            HSet("CH 07-B  147.300", "1/3 信号", Db[10 + Mathf.FloorToInt(Mathf.PerlinNoise(now * .5f, .7f) * 2)], "LOCK  已锁定 接收稳定", "约定呼叫  " + ReceiverIntake.CallTime);
                             break;
                     }
                     break;
                 case 1:
-                    HSet("约定呼叫", "2/3 呼叫", "02:10", "每日一次  原频段 07-B", "原时段已保留");
+                    HSet("约定呼叫", "2/3 呼叫", ReceiverIntake.CallTime, "每日一次  原频段 07-B", "原时段已保留");
                     break;
                 default:
                     UpdateRebootLines();
