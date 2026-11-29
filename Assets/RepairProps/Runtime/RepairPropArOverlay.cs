@@ -1001,7 +1001,7 @@ namespace BorderRepair.RepairProps
             Transform source = parked != null && parked.gameObject.activeInHierarchy ? parked : owner.Flow.GetObject(target);
             if (source == null) return meshList;
             var attachments = parked == source ? null : Attachments(target);
-            var residue = parked == source && target == "RX_RearCover" ? owner.GetComponent<ReceiverMarineDebris>() : null;
+            var residue = target == "RX_RearCover" ? owner.GetComponent<ReceiverMarineDebris>() : null;
             source.GetComponentsInChildren(meshFilters);
             foreach (var filter in meshFilters)
             {

@@ -9,7 +9,7 @@ namespace BorderRepair.RepairProps
 {
     // Optional debris lives on the settled cover's inside face and shares the bench's cleaning input.
     [DefaultExecutionOrder(1100)]
-    public sealed class ReceiverMarineDebris : MonoBehaviour, IBenchCleaningDetail
+    public sealed partial class ReceiverMarineDebris : MonoBehaviour, IBenchCleaningDetail
     {
         const float Extraction = .18f;
         const float SaltRadius = .077f;
@@ -46,7 +46,8 @@ namespace BorderRepair.RepairProps
         public Vector3 SaltPoint(int index) => inside.TransformPoint(grains[index].center);
         public Vector3 KelpDisplacement => kelp != null ? kelp.localPosition : Vector3.zero;
         public bool CanUseTweezers => InsideReady && kelp != null && !KelpRemoved;
-        internal bool OwnsDecoration(Transform part) => decoration != null && part.IsChildOf(decoration);
+        internal bool OwnsDecoration(Transform part) =>
+            decoration != null && part.IsChildOf(decoration) || exterior != null && part.IsChildOf(exterior);
 
         bool InsideReady => inside != null && shell.enabled && shell.gameObject.activeInHierarchy &&
             presentation.CanFlipReceiverCover && Vector3.Dot(inside.forward, Vector3.up) > .88f;
@@ -61,10 +62,18 @@ namespace BorderRepair.RepairProps
             if (shell == null || shell.sharedMesh == null) return;
             inside = shell.transform;
             shellBounds = shell.sharedMesh.bounds;
+            var rearCover = owner.Flow.GetObject("RX_RearCover");
+            var surface = rearCover.GetComponent<CleanableSurface>();
+            if (surface != null && surface.Ready) BuildExterior(surface);
         }
 
         void LateUpdate()
         {
+            if (exterior != null)
+            {
+                var visibleCover = inside.gameObject.activeInHierarchy ? inside : mountedCover;
+                if (exterior.parent != visibleCover) exterior.SetParent(visibleCover, false);
+            }
             if (InsideReady)
             {
                 if (kelp == null) BuildDebris();
@@ -223,17 +232,15 @@ namespace BorderRepair.RepairProps
             for (int i = 0; i < line.Length; i++)
             {
                 float t = i / (float)(line.Length - 1);
-                line[i] = new Vector2(Mathf.Lerp(.108f,.902f,t), .485f + Mathf.Sin(t * 8.7f) * .032f
+                line[i] = new Vector2(Mathf.Lerp(.072f,.89f,t), .225f + .10f * t + Mathf.Sin(t * 8.7f) * .022f
                     + (Mathf.PerlinNoise(t * 17f, 3f) - .5f) * .038f);
                 widths[i] = Mathf.Lerp(.018f, .033f, Mathf.PerlinNoise(t * 13f, 9f)) * Mathf.Sin(Mathf.PI * t);
             }
             tide = Ribbon("RX_DryTideMark", decoration, line, widths, .0007f, waterMark);
-            // A broad silt stripe under a broken mineral edge makes the old water level readable outside the close-up.
-            var stainLine = line.Select(p => p - Vector2.up * .085f).ToArray();
-            Ribbon("RX_SiltDeposit", tide, stainLine, widths.Select(w => w * 3.2f).ToArray(), .0009f, silt);
+            var stainLine = line.Select(p => p - Vector2.up * .025f).ToArray();
+            Ribbon("RX_SiltDeposit", tide, stainLine, widths.Select(w => w * 1.18f).ToArray(), .0009f, silt);
             Ribbon("Mineral edge", tide, line.Select(p => p + Vector2.up * .014f).ToArray(),
                 widths.Select(w => w * .32f).ToArray(), .0012f, waterEdge);
-            BuildBarnacles();
 
             var rng = new System.Random(2317);
             for (int i = 0; i < 39; i++)
@@ -262,7 +269,7 @@ namespace BorderRepair.RepairProps
             Render("RX_SaltCrystals", decoration, saltMesh, paleSalt).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        void BuildBarnacles()
+        void BuildBarnacles(Mesh exteriorSkin)
         {
             var chalk = Material("Barnacle shell · weathered flutes", new Color(.73f, .69f, .55f), .18f);
             var interior = Material("Barnacle shell · empty interior", new Color(.27f, .24f, .169f), .15f);
@@ -271,15 +278,17 @@ namespace BorderRepair.RepairProps
             var holeTriangles = new List<int>();
             var colonies = new[]
             {
-                (new Vector2(.74f, .34f), .0115f, .0080f), (new Vector2(.79f, .317f), .0075f, .0061f),
-                (new Vector2(.68f, .303f), .0065f, .0048f), (new Vector2(.817f, .367f), .0092f, .0074f),
-                (new Vector2(.86f, .34f), .0058f, .0045f),
+                (new Vector2(.17f, .146f), .032f, .020f), (new Vector2(.212f, .143f), .023f, .014f),
+                (new Vector2(.235f, .174f), .017f, .012f), (new Vector2(.152f, .202f), .025f, .016f),
+                (new Vector2(.195f, .204f), .015f, .010f), (new Vector2(.295f, .118f), .010f, .008f),
             };
             const int sides = 12;
             for (int index = 0; index < colonies.Length; index++)
             {
                 var (uv, radius, height) = colonies[index];
-                var center = OnShell(uv, .0009f);
+                if (!ExteriorPoint(exteriorSkin, uv, out var center)) continue;
+                radius *= shellBounds.size.x;
+                height *= shellBounds.size.x;
                 int start = vertices.Count;
                 for (int ring = 0; ring < 4; ring++)
                 for (int side = 0; side < sides; side++)
@@ -287,9 +296,9 @@ namespace BorderRepair.RepairProps
                     float angle = (side + index * .6f) * Mathf.PI * 2 / sides;
                     float ridge = side % 2 == 0 ? 1f : .83f;
                     float scale = ring == 0 ? 1f : ring == 1 ? .62f : ring == 2 ? .40f : .23f;
-                    var point = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle) * .88f, 0);
+                    var point = new Vector3(Mathf.Cos(angle), -Mathf.Sin(angle) * .88f, 0);
                     float lift = ring == 0 ? 0 : ring == 3 ? height * .22f : height * (1f + .10f * Mathf.Sin(side * 2.3f));
-                    vertices.Add(center + point * (scale * radius * ridge) + Vector3.forward * lift);
+                    vertices.Add(center + point * (scale * radius * ridge) + Vector3.back * lift);
                 }
                 for (int ring = 0; ring < 3; ring++)
                 for (int side = 0; side < sides; side++)
@@ -300,7 +309,7 @@ namespace BorderRepair.RepairProps
                     triangles.AddRange(new[] { a, b, a + sides, b, b + sides, a + sides });
                 }
                 int floor = vertices.Count;
-                vertices.Add(center + Vector3.forward * (height * .19f));
+                vertices.Add(center + Vector3.back * (height * .19f));
                 for (int i = 0; i < sides; i++)
                     holeTriangles.AddRange(new[] { start + 3 * sides + i, start + 3 * sides + (i + 1) % sides, floor });
             }
@@ -310,7 +319,7 @@ namespace BorderRepair.RepairProps
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             assets.Add(mesh);
-            barnacles = Render("RX_BarnacleShells", decoration, mesh, chalk);
+            barnacles = Render("RX_BarnacleShells", exterior, mesh, chalk);
             barnacles.GetComponent<MeshRenderer>().sharedMaterials = new[] { chalk, interior };
         }
 

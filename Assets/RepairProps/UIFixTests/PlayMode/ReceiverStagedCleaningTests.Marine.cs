@@ -65,6 +65,17 @@ namespace BorderRepair.RepairProps.UI.Tests
             finally { RepairPropFlow.FaultOverride = oldFault; }
             Assert.That(flow.ActiveFault.id, Is.EqualTo("board"));
             yield return Until(() => bridge.CanInteract && cleaning.StagedCleaning, "first receiver bench ready");
+            var mountedCover = flow.GetObject("RX_RearCover");
+            var shells = detail.Barnacles;
+            Assert.That(shells, Is.Not.Null);
+            Assert.That(shells.IsChildOf(mountedCover), Is.True, "outside traces visible before removing the cover");
+            var shellMesh = shells.GetComponent<MeshFilter>().sharedMesh;
+            Assert.That(shellMesh.vertexCount, Is.GreaterThan(190));
+            var waterline = shells.parent.Find("RX_ExteriorWaterline");
+            Assert.That(waterline.GetComponent<Renderer>().sharedMaterial.GetTexture("_BaseMap"), Is.Not.Null);
+            Assert.That(shellMesh.bounds.max.z, Is.LessThan(mountedCover.GetComponent<MeshFilter>().sharedMesh.bounds.center.z),
+                "every attached shell is on the exterior face");
+            yield return Shot("01d-exterior-on-bench");
             Assert.That(bench.FindProp("BV2_Tool_Tweezers"), Is.Null);
             RepairPropWorkspaceLayout.AutoHide = false;
             RepairPropWorkspaceLayout.Compact = false;
@@ -102,6 +113,8 @@ namespace BorderRepair.RepairProps.UI.Tests
             yield return Shot("03-opening");
             yield return Settle();
             Assert.That(cleaning.CanUseMethod(CleanMethod.Tweezers), Is.False, "outer face has no tweezers");
+            Assert.That(shells.IsChildOf(presentation.ParkedVisual("RX_RearCover")), Is.True, "traces follow the parked cover");
+            yield return Shot("03b-parked-exterior");
             Assert.That(bridge.SelectTarget("RX_RearCover"), Is.True);
             panel.Refresh();
             Button FlipButton() => panel.Scroll.content.GetComponentsInChildren<Button>().SingleOrDefault(b => b.name == "翻面_背盖");
@@ -121,9 +134,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             var pull = ScreenPoint(detail.PullPoint);
             var tide = detail.Tide;
             var tidePose = tide.localToWorldMatrix;
-            var shells = detail.Barnacles;
-            var shellMesh = shells.GetComponent<MeshFilter>().sharedMesh;
-            Assert.That(shellMesh.vertexCount, Is.GreaterThan(190), "attached shell cups are present");
+            Assert.That(shells.IsChildOf(tide.parent), Is.False, "no barnacles inside the lid");
             var lighting = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.InstanceID)
                 .Where(light => light.isActiveAndEnabled && light.intensity > .001f &&
                     (light.type == LightType.Directional || Vector3.Distance(light.transform.position, tide.position) < light.range))
@@ -194,7 +205,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             yield return new WaitForSecondsRealtime(.35f);
             Assert.That(tide.gameObject.activeInHierarchy, Is.True);
             Assert.That(shells.gameObject.activeInHierarchy && shells.GetComponent<MeshFilter>().sharedMesh == shellMesh, Is.True,
-                "attached shell cups remain together with the old water mark");
+                "cleaning the interior preserves the shells on the opposite face");
             for (int i = 0; i < 16; i++)
             {
                 Assert.That(tide.localToWorldMatrix[i], Is.EqualTo(tidePose[i]).Within(.0002f));
@@ -228,6 +239,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             foreach (string screw in screws) Run("install." + screw);
             yield return Settle();
             Assert.That(flow.IsAssembled && flow.FaultFixed, Is.True);
+            Assert.That(shells.IsChildOf(mountedCover), Is.True, "the original exterior follows the reinstalled cover");
             yield return PressCommand("fixture.connect");
             yield return PressCommand("power.on");
             yield return Until(() => bridge.Face.ScreenText.Contains("接收稳定"), "reassembled receiver locked");
