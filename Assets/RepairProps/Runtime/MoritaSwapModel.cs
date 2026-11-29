@@ -67,13 +67,13 @@ namespace BorderRepair.RepairProps
                 var pos = new Vector3[count]; var normal = new Vector3[count]; var uv = new Vector2[count];
                 for (int j = 0; j < count; j++) { pos[j] = V(r); normal[j] = V(r); uv[j] = new Vector2(r.ReadSingle(), r.ReadSingle()); }
                 var tris = new int[indices]; Buffer.BlockCopy(r.ReadBytes(indices * 4), 0, tris, 0, indices * 4);
+                if (track.node.name == "Chest | fixed shoulder socket" && mat.name == "Morita | indigo twill and ochre topstitch")
+                    FitSocketFacing(pos, normal, uv);
                 var mesh = new Mesh { name = track.node.name + " " + mat.name, indexFormat = count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16,
                     vertices = pos, normals = normal, uv = uv, triangles = tris };
                 mesh.RecalculateBounds();
                 meshes.Add(mesh); // Keep export indices stable for the animated leads.
-                // The fitted patient jacket already supplies the sleeve at this interface.
-                if (track.node.name == "Chest | fixed shoulder socket" && mat.name == "Morita | indigo twill and ochre topstitch")
-                    continue;
+
                 var part = new GameObject(mat.name);
                 part.transform.SetParent(track.node, false);
                 part.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -102,6 +102,23 @@ namespace BorderRepair.RepairProps
             }
             if (r.BaseStream.Position != r.BaseStream.Length) throw new InvalidDataException("Unexpected service mesh data");
             Resources.UnloadAsset(asset);
+        }
+
+        // The full exported shoulder drape overlaps the fitted jacket. Reuse its
+        // curved hem as the small facing tucked between the bearing and armhole.
+        static void FitSocketFacing(Vector3[] vertices, Vector3[] normals, Vector2[] uv)
+        {
+            var originalCentre = new Vector3(-.012f, .175f, 0);
+            var seat = new Vector3(-.016f, .117f, .024f);
+            var scale = new Vector3(.48f, .65f, .48f);
+            var inverseScale = new Vector3(1 / scale.x, 1 / scale.y, 1 / scale.z);
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                vertices[i] = seat + Vector3.Scale(vertices[i] - originalCentre, scale);
+                normals[i] = Vector3.Scale(normals[i], inverseScale).normalized;
+                // Sample the plain weave between the badge and the stitched border.
+                uv[i] = new Vector2(.08f + .38f * uv[i].x, .36f + .42f * uv[i].y);
+            }
         }
 
         sealed class SurfaceMesh

@@ -13,6 +13,24 @@ namespace BorderRepair.RepairProps.Tests
         const string Path = "Assets/RepairProps/Surgery/Morita/Resources/Morita/MoritaPatient.fbx";
 
         [Test]
+        public void FittedShoulderPreservesTheJacketsTrianglesAndSkinning()
+        {
+            var patient = AssetDatabase.LoadAssetAtPath<GameObject>(Path);
+            var jacket = patient.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                .Single(renderer => renderer.name == "Morita_Body").sharedMesh;
+            var fitted = Resources.Load<Mesh>("MoritaSwap/MoritaBodySocket");
+            Assert.That(fitted, Is.Not.Null);
+            Assert.That(fitted.subMeshCount, Is.EqualTo(jacket.subMeshCount));
+            for (int submesh = 0; submesh < jacket.subMeshCount; submesh++)
+                CollectionAssert.AreEqual(jacket.GetTriangles(submesh), fitted.GetTriangles(submesh),
+                    "Trimming faces from the jacket opens a hole at the shoulder bearing.");
+            CollectionAssert.AreEqual(jacket.bindposes, fitted.bindposes);
+            CollectionAssert.AreEqual(jacket.boneWeights, fitted.boneWeights);
+            Assert.That(fitted.vertices.SequenceEqual(jacket.vertices), Is.False,
+                "The sleeve must be fitted to the bearing.");
+        }
+
+        [Test]
         public void MoritaImport_KeepsSkinnedBodyHeadAndForearmOnTheirBones()
         {
             var importer = (ModelImporter)AssetImporter.GetAtPath(Path);
