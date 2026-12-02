@@ -71,11 +71,14 @@ namespace BorderRepair.RepairProps.UI.Tests
             TwoNightSave.OverrideDirectory = save;
             TwoNightRun.Clear();
             Time.timeScale = 1;
-            Berth04Playable.StartTutorial = true;
+            // This bedside regression starts inside the clinic, after the street opening.
+            Berth04Playable.StartTutorial = false;
             shots = Environment.GetEnvironmentVariable("BORDER_REPAIR_CYBER_SHOTS");
             if (string.IsNullOrWhiteSpace(shots)) shots = "Temp/B1SurgeryProof";
             yield return EditorSceneManager.LoadSceneAsyncInPlayMode(Berth04Playable.EntryScene, new LoadSceneParameters(LoadSceneMode.Single));
-            yield return Until(() => Berth04Playable.Current?.Ready == true && SurgeryCloseupRuntime.Current?.Panel != null &&
+            yield return Until(() => Berth04Playable.Current?.Ready == true, "B1 clinic ready");
+            ClinicTutorialRuntime.Begin();
+            yield return Until(() => SurgeryCloseupRuntime.Current?.Panel != null &&
                 ClinicTutorialRuntime.Current?.Card.gameObject.activeInHierarchy == true, "B1 entry, additive clinic and active tutorial");
             closeup = SurgeryCloseupRuntime.Current;
             op = SurgeryProcedureRuntime.Current;
@@ -163,6 +166,7 @@ namespace BorderRepair.RepairProps.UI.Tests
                 if(framed)break;
             }
             yield return Shot("01a-original-standing");
+            yield return ObserveGesture(patient, SurgeryPatientRuntime.Phase.TapLockedWrist, "tap");
             var originalSkin=patient.Patient.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r=>r.name=="Morita_Body");
             var native=Resources.Load<GameObject>("Morita/MoritaPatient").GetComponentsInChildren<SkinnedMeshRenderer>().Single(r=>r.name=="Morita_Body").sharedMesh;
             Assert.That(originalSkin.sharedMesh,Is.SameAs(Resources.Load<Mesh>("MoritaSwap/MoritaBodySocket")));
@@ -402,6 +406,63 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(tutorial.StepId, Is.EqualTo(step));
             Assert.That(calls.Ringing && calls.CallId == "rent-n1", Is.True);
             yield return Shot("10-hud-restored");
+            foreach (var strap in straps) table.Activate(strap);
+            yield return ObserveGesture(patient, SurgeryPatientRuntime.Phase.TryLightArm, "lift");
+            yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.Idle, "patient left with the replacement");
+        }
+
+        IEnumerator ObserveGesture(SurgeryPatientRuntime patient, SurgeryPatientRuntime.Phase phase, string name)
+        {
+            yield return Until(() => patient.PhaseNow == phase, name);
+            var folder = Environment.GetEnvironmentVariable("MORITA_GESTURE_FRAMES");
+            var oldRate = Time.captureFramerate;
+            var hips = patient.BoneTransform(SurgeryPatientRuntime.Bone.Hips);
+            var wrist = patient.BoneTransform(SurgeryPatientRuntime.Bone.RightHand);
+            var leftHand = patient.BoneTransform(SurgeryPatientRuntime.Bone.LeftHand);
+            float lowest = wrist.position.y, highest = lowest, closest = 1;
+            float firstPeak = float.MinValue, secondPeak = float.MinValue;
+            int taps = 0;
+            bool touching = false;
+            float began = Time.time;
+            try
+            {
+                Time.captureFramerate = 45;
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    var walker = Berth04Playable.Current.Join.Walker;
+                    var floor = SurgeryTableV2Runtime.Current.Floor;
+                    float radius = phase == SurgeryPatientRuntime.Phase.TapLockedWrist ? .78f : 1.12f;
+                    var feet = hips.position + Quaternion.AngleAxis(65, Vector3.up) * hips.forward * radius;
+                    walker.PlaceAt(new Vector3(feet.x, floor.y + .05f, feet.z), 0);
+                    walker.LookAt(hips.position + hips.up * .42f + hips.forward * .10f);
+                }
+                int index = 0;
+                while (patient.PhaseNow == phase)
+                {
+                    lowest = Mathf.Min(lowest, wrist.position.y);
+                    highest = Mathf.Max(highest, wrist.position.y);
+                    closest = Mathf.Min(closest, Vector3.Distance(leftHand.TransformPoint(Vector3.down * .075f), wrist.position));
+                    float elapsed = Time.time - began;
+                    if (phase == SurgeryPatientRuntime.Phase.TapLockedWrist && elapsed > .9f && elapsed < 2.0f)
+                    {
+                        var contact = wrist.parent.TransformPoint(new Vector3(-.028f, -.208f, .025f));
+                        float gap = Vector3.Distance(leftHand.TransformPoint(Vector3.down * .075f), contact);
+                        if (!touching && gap < .032f) { touching = true; taps++; }
+                        if (gap > .052f) touching = false;
+                    }
+                    if (elapsed < 1.25f) firstPeak = Mathf.Max(firstPeak, wrist.position.y);
+                    if (elapsed > 2.45f && elapsed < 3.6f) secondPeak = Mathf.Max(secondPeak, wrist.position.y);
+                    if (string.IsNullOrEmpty(folder)) yield return null;
+                    else yield return gameView.Capture(Path.Combine(folder, name, $"{index++:D3}.png"));
+                }
+            }
+            finally { Time.captureFramerate = oldRate; }
+            Assert.That(highest - lowest, Is.GreaterThan(.11f), name + " visible right wrist travel");
+            Assert.That(closest, Is.LessThan(.15f), name + " left hand reaches the wrist");
+            if (phase == SurgeryPatientRuntime.Phase.TapLockedWrist)
+                Assert.That(taps, Is.EqualTo(2), "two distinct contacts with the locked wrist housing");
+            else
+                Assert.That(firstPeak - secondPeak, Is.GreaterThan(.055f), "the second, measured lift stays below the overshoot");
         }
 
         // The scanner meshes have no pick colliders. Check the actual rendered triangles between

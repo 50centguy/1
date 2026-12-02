@@ -46,6 +46,7 @@ namespace BorderRepair.RepairProps
         bool latch, hasFocus, activeLast;
         int visualStage=-1;
         float sampled=-1;
+        float toolReturn;
         Transform hiddenSpare;
         public int Stage { get { for(int i=0;i<Steps.Length;i++) if(!op.Did(Steps[i].id))return i;return Steps.Length; } }
         Step Current => Steps[Mathf.Min(Stage,Steps.Length-1)];
@@ -117,6 +118,12 @@ namespace BorderRepair.RepairProps
             HideSpare();int stage=Stage;
             var s=Current;float t=stage==Steps.Length?1:op.RunningCommand?.id==s.id?op.Progress:0;
             float frame=Mathf.Lerp(s.start,s.end,t);
+            // Once the final belt opens, let go of the calibration handle and put it
+            // back in its tray pocket before Morita tries the unladen arm.
+            if (op.Complete && SurgeryPatientRuntime.Current?.PhaseNow == SurgeryPatientRuntime.Phase.SitUp)
+                toolReturn = Mathf.MoveTowards(toolReturn, 1, Time.deltaTime / 1.05f);
+            if (op.Complete)
+                frame = Mathf.Lerp(frame, Steps[Steps.Length - 2].start, Mathf.SmoothStep(0, 1, toolReturn));
             var tray=SurgeryTableV2Runtime.Current?.Tray;
             var rootMatrix=model.transform.localToWorldMatrix;
             var trayMatrix=tray!=null?tray.localToWorldMatrix:Matrix4x4.identity;

@@ -22,10 +22,10 @@ namespace BorderRepair.RepairProps
     //   (SurgeryCyberArm), so the operation can take it apart part by part.
     // Begin() starts it (the "-" key in the editor / development builds); visual only, no colliders, nothing saved.
     [AddComponentMenu("")]
-    public sealed class SurgeryPatientRuntime : MonoBehaviour
+    public sealed partial class SurgeryPatientRuntime : MonoBehaviour
     {
         public const string ScenePath = RepairBenchV2Runtime.ScenePath;
-        public enum Phase { Idle, WalkIn, WaitClear, TurnAround, SitDown, SwingIn, LieBack, AwaitStraps, Secured, SitUp, SwingOut, StandUp, WalkOut }
+        public enum Phase { Idle, WalkIn, WaitClear, TurnAround, SitDown, SwingIn, LieBack, AwaitStraps, Secured, SitUp, SwingOut, StandUp, WalkOut, TapLockedWrist, TryLightArm }
 
         public static SurgeryPatientRuntime Current { get; private set; }
 
@@ -163,7 +163,14 @@ namespace BorderRepair.RepairProps
                     Blend(StandingAt(StandPoint(), -SideDir), .7f);
                     if (Table.StrapsClosed == 0) Enter(Phase.TurnAround);
                     break;
-                case Phase.TurnAround: if (Blend(StandingAt(StandPoint(), SideDir), .7f)) Enter(Phase.SitDown); break;
+                case Phase.TurnAround:
+                    if (Blend(StandingAt(StandPoint(), SideDir), .7f))
+                        Enter(SurgeryProcedureRuntime.Current?.B1Calibration == true ? Phase.TapLockedWrist : Phase.SitDown);
+                    break;
+                case Phase.TapLockedWrist:
+                    TapLockedWrist();
+                    if (phaseTime >= 3.25f) Enter(Phase.SitDown);
+                    break;
                 case Phase.SitDown: if (Blend(SitEdge(), 1.2f)) Enter(Phase.SwingIn); break;
                 case Phase.SwingIn: if (Blend(LongSit(), 1.6f)) Enter(Phase.LieBack); break;
                 case Phase.LieBack: if (Blend(Lying(), 1.5f)) Enter(Phase.AwaitStraps); break;
@@ -176,7 +183,17 @@ namespace BorderRepair.RepairProps
                     if (wasSecured && Table.StrapsClosed == 0 && !Held) Enter(Phase.SitUp);
                     break;
                 case Phase.SitUp: if (Blend(LongSit(), 1.4f)) Enter(Phase.SwingOut); break;
-                case Phase.SwingOut: if (Blend(SitEdge(), 1.4f)) Enter(Phase.StandUp); break;
+                case Phase.SwingOut:
+                    if (Blend(SitEdge(), 1.4f))
+                    {
+                        var op = SurgeryProcedureRuntime.Current;
+                        Enter(op != null && op.B1Calibration && op.Complete ? Phase.TryLightArm : Phase.StandUp);
+                    }
+                    break;
+                case Phase.TryLightArm:
+                    TryLightArm();
+                    if (phaseTime >= 4.65f) Enter(Phase.StandUp);
+                    break;
                 case Phase.StandUp:
                     if (Blend(StandingAt(StandPoint(), SideDir), 1.0f))
                     {
