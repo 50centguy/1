@@ -628,7 +628,7 @@ namespace BorderRepair.RepairProps
         }
     }
 
-    public enum B1TargetKind { Deck, KettleSwitch, TeaTin, Ashtray, Bin }
+    public enum B1TargetKind { Deck, KettleSwitch, TeaTin, Ashtray, Bin, Handheld }
 
     // A fixed thing the crosshair can rest on for the hand: the bedside deck's keys, the kettle base's switch, the tea
     // tin, the ashtray, the waste bin. What the left button does with each depends on what is in the hand (B1Hand).

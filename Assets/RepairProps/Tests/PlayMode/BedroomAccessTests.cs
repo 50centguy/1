@@ -15,7 +15,7 @@ using UnityEditor;
 
 namespace BorderRepair.RepairProps.Tests
 {
-    public sealed class BedroomAccessTests
+    public sealed partial class BedroomAccessTests
     {
         const float DoorX = 1.90f, ClinicZ = 1.35f, BedroomZ = 3.90f;
         const float Span = .90f, Cell = .01f;
