@@ -38,11 +38,15 @@ namespace BorderRepair.TwoNight
                 ReturnButton = TwoNightUi.Button(NewButton.transform.parent, "ReturnToOrder", "返回当前工单",
                     font, new Vector2(40, -434), new Vector2(300, 42), resume, true);
             var note = NewButton.transform.parent.Find("Note") as RectTransform;
-            if (note != null) note.anchoredPosition = new Vector2(370, -450);
+            if (note != null) note.anchoredPosition = new Vector2(370, -442);
+            if (note != null) note.sizeDelta = new Vector2(360, 68);
         }
+
+        UnityEngine.Events.UnityAction startBerth;
 
         public void OfferBerthClinic(UnityEngine.Events.UnityAction enter)
         {
+            startBerth = enter;
             TwoNightUi.Button(NewButton.transform.parent, "EnterBerthClinic", "进入 B1 诊所（第一晚）",
                 font, new Vector2(40, -434), new Vector2(300, 42), () =>
                 {
@@ -50,7 +54,8 @@ namespace BorderRepair.TwoNight
                     enter();
                 }, true);
             var note = NewButton.transform.parent.Find("Note") as RectTransform;
-            if (note != null) note.anchoredPosition = new Vector2(370, -450);
+            if (note != null) note.anchoredPosition = new Vector2(370, -442);
+            if (note != null) note.sizeDelta = new Vector2(360, 68);
         }
 
         Text status;
@@ -98,6 +103,7 @@ namespace BorderRepair.TwoNight
 
         public void NewGame()
         {
+            if (startBerth != null) { TwoNightRun.NewGame(economy, true); startBerth(); return; }
             TwoNightRun.NewGame(economy, unifiedClinic);
             if (unifiedClinic && LoadClinicVariant?.Invoke(false) == true) return;
             SceneManager.LoadScene(unifiedClinic ? TwoNightScenes.Clinic : TwoNightScenes.Counter);
@@ -125,6 +131,24 @@ namespace BorderRepair.TwoNight
             NewGame();
         }
 
+        void AddLanguageButtons(Transform panel)
+        {
+            string[] labels = { "中文", "日本語", "English" };
+            var buttons = new Button[labels.Length];
+            for (int i = 0; i < labels.Length; i++)
+            {
+                var language = (GameLanguage)i;
+                buttons[i] = TwoNightUi.Button(panel, "Language" + language, labels[i], font,
+                    new Vector2(40 + 116 * i, -130), new Vector2(108, 32), () =>
+                    {
+                        GameLocalization.Select(language);
+                        for (int n = 0; n < buttons.Length; n++)
+                            buttons[n].interactable = (GameLanguage)n != GameLocalization.Language;
+                    });
+                buttons[i].interactable = language != GameLocalization.Language;
+            }
+        }
+
         void Build()
         {
             var root = new GameObject("TwoNightMenuUI");
@@ -133,6 +157,7 @@ namespace BorderRepair.TwoNight
             var p = TwoNightUi.Panel(root.transform, "Menu", new Vector2(0.5f, 0.5f), new Vector2(-380, 260), new Vector2(760, 520));
             TwoNightUi.Label(p, "Title", "边境维修站 · 两晚切片", font, 34, new Vector2(40, -36), new Vector2(680, 50), TwoNightUi.TextMain, TextAnchor.UpperLeft, FontStyle.Bold);
             TwoNightUi.Label(p, "Sub", "第一晚：收藏家的通讯器、账本、七号打烊后的异常。第二晚：开始检查七号。", font, 17, new Vector2(40, -92), new Vector2(680, 50), TwoNightUi.TextDim);
+            AddLanguageButtons(p);
             NewButton = TwoNightUi.Button(p, "New", "开始新游戏", font, new Vector2(40, -170), new Vector2(300, 52), NewGame, true);
             ContinueButton = TwoNightUi.Button(p, "Continue", "继续", font, new Vector2(40, -236), new Vector2(300, 52), Continue);
             RestartButton = TwoNightUi.Button(p, "Restart", "重新开始（删除存档）", font, new Vector2(40, -302), new Vector2(300, 52), AskRestart);

@@ -26,6 +26,7 @@ namespace BorderRepair.RepairProps
         public static Berth04Playable Current { get; private set; }
         public bool Ready { get; private set; }
         public Berth04Join Join { get; private set; }
+        public Berth04Marquee Marquee { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() { Current = null; StartTutorial = true; }
@@ -75,6 +76,7 @@ namespace BorderRepair.RepairProps
             Join.Bind(clinic, district);
             // The street's snow keeps footprints and what is shovelled (Berth04Snow).
             host.AddComponent<Berth04Snow>().Bind(district, Join);
+            Marquee = Berth04Marquee.Install(district);
             Ready = true;
         }
 
