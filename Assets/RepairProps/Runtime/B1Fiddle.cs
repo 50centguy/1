@@ -407,6 +407,7 @@ namespace BorderRepair.RepairProps
         {
             toast.text = line;
             ((RectTransform)toastBox.transform).sizeDelta = new Vector2(Mathf.Min(900, toast.preferredWidth + 40), 40);
+            ((RectTransform)toastBox.transform).anchoredPosition = new Vector2(0, ClinicTutorialRuntime.Above(150));
             toastBox.SetActive(true);
             toastUntil = Time.unscaledTime + 4.5f;
         }

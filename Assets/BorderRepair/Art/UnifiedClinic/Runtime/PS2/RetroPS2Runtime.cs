@@ -152,6 +152,9 @@ namespace BorderRepair.Art.UnifiedClinic.PS2
             var kb = Keyboard.current;
             if (!ToggleKeyBlocked && kb != null && kb.equalsKey.wasPressedThisFrame && !FirstOrderInput.TextInputFocused) SetExpanded(!expanded);
             if (Time.unscaledTime >= nextScan) Scan();
+            // Walking, the pointer cannot reach the tab, and it stands on the order's status: the key is enough.
+            bool reachable = expanded || Cursor.lockState != CursorLockMode.Locked;
+            if (canvasObject != null && canvasObject.TryGetComponent<Canvas>(out var sheet) && sheet.enabled != reachable) sheet.enabled = reachable;
             if (expanded && Readability() != lastReadability) Refresh();
         }
 

@@ -10,8 +10,10 @@ using UnityEngine.UI;
 
 namespace BorderRepair.RepairProps
 {
-    // The left-hand system launcher of the desktop clinic: one small icon (three bars and a corner tick, "SYS") under
-    // the director's leave / return-to-bench button. Clicking it opens a small menu window with the rarely used
+    // The left-hand system launcher of the desktop clinic: one small tab ("SYS 系统菜单", the title of the window it
+    // opens) in the top left corner, under the director's leave / return-to-bench button while there is one. It is
+    // there when the pointer can reach it - at the bench, or with the cursor released (Tab / Esc) - and slides in and
+    // out; walking, nothing stands in that corner. Clicking it opens a small menu window with the rarely used
     // entries — the parts terminal and the main menu — instead of keeping them as permanent buttons. The director's
     // own main-menu button stays in the scene (hidden, not removed) and the menu entry clicks it, so its behaviour is
     // unchanged.
@@ -28,8 +30,16 @@ namespace BorderRepair.RepairProps
         RepairPropEconomyController shop;
         Button directorMenu, nightEnd;
         UnifiedClinicDirector director;
-        CanvasGroup directorMenuGroup;
+        CanvasGroup directorMenuGroup, iconGroup;
+        RectTransform iconRect;
+        Image iconImage;
+        Text iconCode, iconName;
+        readonly List<Image> iconBars = new List<Image>();
+        Button[] corner = System.Array.Empty<Button>();
+        Vector2 menuHome;
+        float iconIn;   // 0 out, 1 in
         bool open;
+        const float TabTop = -16, TabBelowButton = -68, TabHeight = 32;
 
         public Button IconButton => icon;
         public Button ShopEntry => shopEntry;
@@ -151,20 +161,24 @@ namespace BorderRepair.RepairProps
             scaler.referenceResolution = new Vector2(1600, 900); scaler.matchWidthOrHeight = 0;   // the director HUD scaling (TwoNightUi.Canvas), so the left column lines up
             host.AddComponent<GraphicRaycaster>();
 
-            // Icon: same left edge as the director's buttons (x 16), below the leave / return button.
-            var iconRect = Rect("SystemIcon", host.transform, 16, -70, 44, 44);
-            var iconImage = iconRect.gameObject.AddComponent<Image>();
-            RepairPropCyberStyle.Framed(iconImage, new Color(.02f, .015f, .01f, .7f), RepairPropCyberStyle.Amber);
-            icon = iconRect.gameObject.AddComponent<Button>(); icon.targetGraphic = iconImage;
+            // The tab: same left edge as the director's buttons (x 16).
+            iconRect = Rect("SystemIcon", host.transform, 16, TabTop, 150, TabHeight);
+            iconImage = iconRect.gameObject.AddComponent<Image>();
+            var frame = RepairPropCyberStyle.Framed(iconImage, RepairPropCyberStyle.Field, RepairPropCyberStyle.Amber);
+            icon = iconRect.gameObject.AddComponent<Button>(); icon.targetGraphic = frame;
+            var tint = icon.colors;
+            tint.normalColor = tint.selectedColor = new Color(1, 1, 1, .42f); tint.highlightedColor = tint.pressedColor = Color.white; tint.colorMultiplier = 1;
+            icon.colors = tint;
             icon.onClick.AddListener(() => Toggle(!open));
-            for (int i = 0; i < 3; i++) Bar(iconRect, 11, -11 - i * 7, i == 1 ? 14 : 22, 3);
-            Bar(iconRect, 30, -25, 3, 8);
-            var sys = RepairPropCyberStyle.Caption(iconRect, "SYS", font, 12, RepairPropCyberStyle.Amber, TextAnchor.MiddleLeft);
-            var sysRect = sys.rectTransform; sysRect.anchorMin = sysRect.anchorMax = new Vector2(1, .5f); sysRect.pivot = new Vector2(0, .5f);
-            sysRect.anchoredPosition = new Vector2(8, 0); sysRect.sizeDelta = new Vector2(60, 16);
+            iconGroup = iconRect.gameObject.AddComponent<CanvasGroup>();
+            iconGroup.alpha = 0; iconGroup.blocksRaycasts = false;
+            for (int i = 0; i < 3; i++) iconBars.Add(Bar(iconRect, 12, -10 - i * 5, i == 1 ? 9 : 14, 2));
+            iconCode = TabText("SYS", font, RepairPropCyberStyle.Amber);
+            iconName = TabText("系统菜单", font, RepairPropCyberStyle.Dim);
 
             // Menu window: title bar, two entries, the shop entry's availability note.
-            menu = Rect("SystemMenu", host.transform, 16, -124, 220, 116);
+            menuHome = new Vector2(16, TabTop - TabHeight - 26);
+            menu = Rect("SystemMenu", host.transform, menuHome.x, menuHome.y, 220, 116);
             RepairPropCyberStyle.Framed(menu.gameObject.AddComponent<Image>(), RepairPropCyberStyle.FieldDeep, RepairPropCyberStyle.Amber);
             RepairPropCyberStyle.Texture(menu, RepairPropCyberStyle.Dither, new Color(1f, .42f, .10f, .05f), "Dither");
             HudWindowDrag.Attach(RepairPropCyberStyle.TitleBar(menu, "SYS // 系统菜单", font), menu, "launcher");
@@ -192,6 +206,7 @@ namespace BorderRepair.RepairProps
             if (director != null)
             {
                 directorMenu = director.GetComponentsInChildren<Button>(true).FirstOrDefault(b => b.name == "Menu");
+                corner = director.GetComponentsInChildren<Button>(true).Where(b => b.name == "Console" || b.name == "Room").ToArray();
                 if (directorMenu != null)
                 {
                     directorMenuGroup = directorMenu.GetComponent<CanvasGroup>();
@@ -217,7 +232,59 @@ namespace BorderRepair.RepairProps
                 menu.sizeDelta = new Vector2(220, 44 + (terminal ? 0 : 36) + (mainMenu ? 36 : 0));
             }
             menu.gameObject.SetActive(open);
-            if (open) menu.SetAsLastSibling();
+            if (open)
+            {
+                menu.SetAsLastSibling();
+                if (menu.anchoredPosition == menuHome)   // not dragged elsewhere: it hangs from the tab
+                    menu.anchoredPosition = menuHome = new Vector2(16, TabPlace() - TabHeight - 26);
+            }
+            // Open, the tab is the window's own lit title.
+            iconImage.color = open ? RepairPropCyberStyle.Amber : RepairPropCyberStyle.Field;
+            iconCode.color = open ? Color.black : RepairPropCyberStyle.Amber;
+            iconName.color = open ? Color.black : RepairPropCyberStyle.Dim;
+            foreach (var bar in iconBars) bar.color = iconCode.color;
+        }
+
+        float TabPlace()
+        {
+            foreach (var button in corner) if (button != null && button.gameObject.activeInHierarchy) return TabBelowButton;
+            return TabTop;
+        }
+
+        /// <summary>The pointer is free for it: at the bench, or the player let the cursor go. Not merely for a customer's line.</summary>
+        bool Reachable()
+        {
+            if (open || director == null || director.ConsoleOpen) return true;
+            var rig = director.Robot != null && director.Robot.Flow != null ? director.Robot.Flow.Rig : null;
+            var walker = rig != null ? rig.Walker : null;
+            return walker == null || walker.CursorReleased || walker.LeaveSystemCursor;
+        }
+
+        // Slides in from the screen's edge and back out; it is clickable from the first frame.
+        void Tab()
+        {
+            bool want = Reachable();
+            if (want && iconIn <= 0)
+            {
+                float code = iconCode.preferredWidth;
+                iconCode.rectTransform.anchoredPosition = new Vector2(36, 0);
+                iconName.rectTransform.anchoredPosition = new Vector2(36 + code + 10, 0);
+                iconRect.sizeDelta = new Vector2(36 + code + 10 + iconName.preferredWidth + 14, TabHeight);
+            }
+            iconIn = Mathf.Clamp01(iconIn + (want ? Time.unscaledDeltaTime / .22f : -Time.unscaledDeltaTime / .14f));
+            if (want && iconIn <= 0) iconIn = .01f;
+            float k = HudMotion.EaseOut(iconIn);
+            iconRect.anchoredPosition = new Vector2(16 - 18 * (1 - k), TabPlace());
+            iconGroup.alpha = k;
+            iconGroup.blocksRaycasts = want;
+        }
+
+        Text TabText(string words, Font font, Color color)
+        {
+            var text = RepairPropCyberStyle.Caption(iconRect, words, font, 15, color, TextAnchor.MiddleLeft);
+            var r = text.rectTransform;
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0, .5f); r.sizeDelta = new Vector2(20, 20);
+            return text;
         }
 
         void OpenShop()
@@ -326,6 +393,7 @@ namespace BorderRepair.RepairProps
             bool show = hud && (shop == null || !shop.IsOpen);
             if (canvas.enabled != show) { canvas.enabled = show; if (!show) Toggle(false); }
             if (directorMenuGroup != null && directorMenuGroup.alpha > 0) directorMenuGroup.alpha = 0;
+            if (show) Tab(); else iconIn = 0;
             if (!open) return;
             bool can = shop != null && shop.CanOpen;
             shopEntry.interactable = can;
@@ -354,10 +422,11 @@ namespace BorderRepair.RepairProps
             return r;
         }
 
-        static void Bar(RectTransform parent, float x, float y, float w, float h)
+        static Image Bar(RectTransform parent, float x, float y, float w, float h)
         {
             var r = Rect("Glyph", parent, x, y, w, h);
             var img = r.gameObject.AddComponent<Image>(); img.color = RepairPropCyberStyle.Amber; img.raycastTarget = false;
+            return img;
         }
 
         void OnDestroy()

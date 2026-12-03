@@ -33,7 +33,7 @@ namespace BorderRepair.RepairProps
         int gateFrame = -1;
         RepairPropFlow gateFlow;
         PropCommand gateNext;
-        bool resolving;
+        bool resolving, talking;
 
         /// <summary>True from the start until the first order is delivered or the lesson is skipped.</summary>
         public bool Running { get; private set; }
@@ -147,7 +147,10 @@ namespace BorderRepair.RepairProps
             var state = TwoNightRun.Current;
             bool ready = clinic != null && clinic.Initialized && state != null && !ClinicStartScreenRuntime.Blocking
                 && !SurgeryCloseupRuntime.B1Open;
-            card.gameObject.SetActive(ready);
+            // A delivery is talked through at the very bottom, and has nothing to teach: the card waits until it is over.
+            bool delivering = ready && clinic.Counter != null && clinic.Counter.DeliveryDialogueActive;
+            talking = ready && !delivering && clinic.Counter != null && clinic.Counter.DialogueVisible;
+            card.gameObject.SetActive(ready && !delivering);
             if (!ready) { Mark(null); return; }
 
             if (Running && (state.phase != TwoNightPhase.Night1Counter || Delivered(state) > 0))
@@ -158,6 +161,12 @@ namespace BorderRepair.RepairProps
                 if (!taught) { Destroy(gameObject); return; }
                 finishedAt = Time.unscaledTime;
                 Show("done", "第一单交付，钱到账了。后面的单子我不再一步步带：不知道做什么，就看屏幕下方的指引，或者按 F1。", null);
+            }
+            if (delivering)
+            {
+                if (finishedAt >= 0) finishedAt = Time.unscaledTime;
+                Mark(null);
+                return;
             }
             if (!Running)
             {
@@ -173,8 +182,9 @@ namespace BorderRepair.RepairProps
             RepairPropArOverlay.GuideHidden = true;
             Layout(atBench);
 
-            if (clinic.Counter != null && clinic.Counter.DialogueVisible)
-                Show("dialogue", "听顾客把话说完，再点对话框里的「继续」。他要保留的东西，修的时候不能换掉。", null);
+            if (talking)
+                Show("dialogue", "听顾客把话说完，再点对话框里的「继续」。他要保留的东西，修的时候不能换掉。",
+                    clinic.Counter.DialogueButton != null ? (RectTransform)clinic.Counter.DialogueButton.transform : null);
             else if (clinic.Carrying)
                 Show("carry", "东西在你手上了。走到标着 WORKBENCH 的维修台，准星对准台面，按左键放下。", null);
             else if (clinic.HasPendingCase)
@@ -268,7 +278,7 @@ namespace BorderRepair.RepairProps
             StepId = id;
             if (body.text != text) body.text = text;
             footer.text = Running ? "UNIT 07  //  教学  //  做完这一步会自动进入下一步" : "UNIT 07  //  教学结束";
-            SkipButton.gameObject.SetActive(Running);
+            SkipButton.gameObject.SetActive(Running && !talking);
             Mark(mark);
         }
 
@@ -331,10 +341,35 @@ namespace BorderRepair.RepairProps
             r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = new Vector2(left, bottom); r.offsetMax = new Vector2(-right, -top);
         }
 
-        // Bottom centre of the free view: at the bench the panel column takes the right of the screen.
+        /// <summary>Where a line at the bottom of the screen may start, in 1600 x 900 units: clear of the card.</summary>
+        internal static float Above(float y)
+        {
+            var c = Current != null ? Current.card : null;
+            return c == null || !c.gameObject.activeInHierarchy ? y : Mathf.Max(y, (c.anchoredPosition.y + c.sizeDelta.y + 18) * 1.25f + 8);   // 18: the title bar
+        }
+
+        // Bottom centre of the free view: at the bench the panel column takes the right of the screen. While a customer
+        // talks it is one strip on top of the dialogue, as wide as that.
         void Layout(bool atBench)
         {
             var area = (RectTransform)canvas.transform;
+            bool strip = talking && clinic.Counter.DialogueButton != null;
+            if (footer.gameObject.activeSelf == strip)
+            {
+                footer.gameObject.SetActive(!strip);
+                RepairPropCyberStyle.SetFrame(card, strip ? RepairPropCyberStyle.AmberDim : RepairPropCyberStyle.Hot);
+                Stretch(body.rectTransform, 12, strip ? 8 : 20, 12, strip ? 8 : 22);
+            }
+            if (strip)
+            {
+                var corners = new Vector3[4];
+                ((RectTransform)clinic.Counter.DialogueButton.transform.parent).GetWorldCorners(corners);
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(area, corners[1], null, out var left);
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(area, corners[2], null, out var right);
+                card.sizeDelta = new Vector2(right.x - left.x, Mathf.Max(34, body.preferredHeight + 16));
+                card.anchoredPosition = new Vector2((left.x + right.x) / 2, left.y - area.rect.yMin + 8);
+                return;
+            }
             float column = atBench ? Mathf.Clamp(area.rect.width * .28f, 316, 360) + 16 : 0;
             card.anchoredPosition = new Vector2(-column / 2, 14);
             card.sizeDelta = new Vector2(Mathf.Min(560, area.rect.width - column - 40), Mathf.Max(96, body.preferredHeight + 46));

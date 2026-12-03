@@ -758,6 +758,7 @@ namespace BorderRepair.RepairProps
             bool show = Held != null && !Held.Gone;
             if (strip.activeSelf != show) strip.SetActive(show);
             if (!show) return;
+            ((RectTransform)strip.transform).anchoredPosition = new Vector2(0, ClinicTutorialRuntime.Above(104));
             string text = "手上：" + Held.Label + (Held.Status != null ? "（" + Held.Status + "）" : "") + "　　" + Held.Controls;
             if (stripText.text == text) return;
             stripText.text = text;
