@@ -63,6 +63,10 @@ namespace BorderRepair.RepairProps
         Vector3 anchorPoint;
 
         public bool Active { get; private set; }
+        /// <summary>Linked and not just linking in or out (SurgeryLinkRuntime): the table takes the pointer and the keys.</summary>
+        public bool HasControl => Active && !SurgeryLinkRuntime.Holds;
+        /// <summary>The table's own interface is up.</summary>
+        public bool ShowsInterface => Active && !SurgeryLinkRuntime.HidesInterface;
         public Camera View => view;
         /// <summary>The last part inspected or worked (the whole arm by default).</summary>
         public string Selected { get; private set; } = SurgeryProcedureRuntime.Whole;
@@ -173,8 +177,11 @@ namespace BorderRepair.RepairProps
             fromPosition = room.transform.position; fromRotation = room.transform.rotation; fromFov = room.fieldOfView; blend = 0;
             ResetView();
             height = targetHeight; pan = targetPan; following = false;
-            room.enabled = false;
-            view.enabled = true;
+            // In the B1 the link plays first: the room's own eyes stay open until it shuts them.
+            bool linking = SurgeryLinkRuntime.Begin(this, room, view);
+            room.enabled = linking;
+            view.enabled = !linking;
+            if (linking) blend = 1;
             // The room's trade HUD (status card, crosshair, bench buttons) gives way, as it does at the bench.
             tradeUi = clinic != null ? clinic.transform.Find("UnifiedClinicTradeUI")?.gameObject : null;
             if (tradeUi != null) { tradeUiWasActive = tradeUi.activeSelf; tradeUi.SetActive(false); }
@@ -189,13 +196,27 @@ namespace BorderRepair.RepairProps
             return true;
         }
 
+        /// <summary>The player's own way out: unlinks first where the link plays, then Close.</summary>
+        public void Leave()
+        {
+            if (!Active) return;
+            LetGo();
+            if (!SurgeryLinkRuntime.BeginLeave()) Close();
+        }
+
+        void LetGo()
+        {
+            if (Op != null && Op.Manual) Op.Abort();
+            carrying = null; carried = null; Working = false; DropPoint = null;
+        }
+
         /// <summary>Back to the room. An unfinished hand-worked step is dropped (a carried part goes back); a timed one finishes.</summary>
         public void Close()
         {
             if (!Active) return;
-            if (Op != null && Op.Manual) Op.Abort();
-            carrying = null; carried = null; Working = false; DropPoint = null;
+            LetGo();
             Active = false;
+            SurgeryLinkRuntime.Stop();
             if (Op != null) Op.Linked = false;
             if (Gantry != null) Gantry.Link(false);
             Tool = null;
@@ -248,7 +269,8 @@ namespace BorderRepair.RepairProps
         {
             if (!Active) return;
             if (Patient == null || Op == null || Patient.PhaseNow != SurgeryPatientRuntime.Phase.Secured) { Close(); return; }
-            if (global::BorderRepair.Controls.EscapeRouter.Pressed(global::BorderRepair.Controls.EscapeRouter.Layer.Closeup)) { Close(); return; }
+            if (global::BorderRepair.Controls.EscapeRouter.Pressed(global::BorderRepair.Controls.EscapeRouter.Layer.Closeup)) { Leave(); return; }
+            if (!HasControl) return;
             if (Time.frameCount == openedFrame) return;   // the click that opened the view is not a click in it
             if (Op.Swap != null)
             {

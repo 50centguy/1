@@ -73,7 +73,7 @@ namespace BorderRepair.RepairProps
         void LateUpdate()
         {
             usedLines = usedTags = 0;
-            bool show = owner != null && owner.Active && owner.View != null && Op != null && Op.Swap == null;
+            bool show = owner != null && owner.ShowsInterface && owner.View != null && Op != null && Op.Swap == null;
             if (canvas.enabled != show) canvas.enabled = show;
             if (show) Draw();
             for (int i = usedLines; i < lines.Count; i++) if (lines[i].enabled) lines[i].enabled = false;

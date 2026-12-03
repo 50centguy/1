@@ -53,6 +53,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             previousBackgroundBehavior = InputSystem.settings.backgroundBehavior;
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
             InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            SurgeryLinkRuntime.Enabled = false;   // the close-up opens and closes at once
             priorRun = TwoNightRun.Current;
             priorSave = TwoNightSave.OverrideDirectory;
             priorTutorial = Berth04Playable.StartTutorial;

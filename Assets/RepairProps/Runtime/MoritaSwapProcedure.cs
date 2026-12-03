@@ -137,7 +137,7 @@ namespace BorderRepair.RepairProps
         {
             UpdateParts();
             if(hud==null)return;
-            bool active=op.Get("scanned")==1 && SurgeryCloseupRuntime.Current?.Active==true;
+            bool active=op.Get("scanned")==1 && SurgeryCloseupRuntime.Current?.ShowsInterface==true;
             hud.enabled=active;
             inspectionLamp.enabled=active && SurgeryGantryV2Runtime.Current.LampOn;
             if(active)inspectionLamp.transform.position=Vector3.Lerp(SurgeryCloseupRuntime.Current.View.transform.position,Aim,.33f)+model.transform.right*.045f;

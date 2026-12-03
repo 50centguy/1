@@ -56,6 +56,7 @@
 - **按 `-` 键**：召唤病人进诊所（剧情里是森田，代码里仍叫罗亚）（仅编辑器与开发版；实现见 `Assets/RepairProps/Runtime/SurgeryPatientRuntime.cs:152`，`Keyboard.current.minusKey`）。
 - 病人流程：束带扣着时先用准星对准束带、左键解开 → 他自己坐上台躺下 → 扣上三条束带 → 准星对准**右前臂**进入近景手术。
 - 近景手术 = **神经接入手术台**（2026-11-16 起）：俯视视角，玩家亲手遥控机械臂，没有自动对准。
+  - 接入动画（2026-12-03，仅 `Berth04_Playable_Clinic`）：`SurgeryLinkRuntime`（插头→闭眼→左右手各让出三根手指给六条臂→台上镜头校平→界面），时间全在 `SurgeryLinkClock`；第一次放完整版、按任意键跳过、之后放短版；离开走 `SurgeryCloseupRuntime.Leave()`（先断开再 `Close()`）。`ShowsInterface` / `HasControl` 决定界面和操作何时给玩家。手骨段由 `SurgeryLinkRuntime.ShowHands` 开关；测近景操作的用例先设 `SurgeryLinkRuntime.Enabled = false`。
   - 数字 1–6 选臂（扫描/探针/钻头/夹爪/吸引/切割），0 或 ` 回检查；选中的臂自己降下来，环架转过去，其余臂收起。接入期间不需要"展开机械臂"开关。
   - 臂尖跟随鼠标；对准零件后**按住左键**才干活（螺钉按住拧、扫描按住扫过前臂、切割/吸引按住拖动）；夹爪按住夹起、拖到位置松开。没对准会提示"还偏 N 毫米"，选错臂会提示该换哪只。
   - 滚轮缩放、右键拖动平移、右键单击收臂、R 复位；L 手术灯、T 托盘仍是开关（底部臂栏也有按钮）。

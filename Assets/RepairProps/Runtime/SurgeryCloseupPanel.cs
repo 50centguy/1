@@ -78,7 +78,7 @@ namespace BorderRepair.RepairProps
             RepairPropCyberStyle.Framed(leaveImage, new Color(.10f, .07f, .03f, .62f), Rule);
             leave = leaveRect.gameObject.AddComponent<Button>(); leave.targetGraphic = leaveImage;
             leave.navigation = new Navigation { mode = Navigation.Mode.None };
-            leave.onClick.AddListener(() => { if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null); owner.Close(); });
+            leave.onClick.AddListener(() => { if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null); owner.Leave(); });
             var leaveText = Label(leaveRect, "离开手术台", 18, 44, Ink);
             var leaveTextRect = (RectTransform)leaveText.transform; leaveTextRect.anchorMin = Vector2.zero; leaveTextRect.anchorMax = Vector2.one;
             leaveTextRect.offsetMin = new Vector2(16, 0); leaveTextRect.offsetMax = new Vector2(-8, 0);
@@ -156,7 +156,7 @@ namespace BorderRepair.RepairProps
         public void Refresh()
         {
             if (owner == null || PanelRectTransform == null) return;
-            bool visible = owner.Active && Op != null;
+            bool visible = owner.ShowsInterface && Op != null;
             // Shown by activating the column (each window replays its boot on enable), as the bench workspace does.
             if (PanelRectTransform.gameObject.activeSelf != visible) { PanelRectTransform.gameObject.SetActive(visible); leave.gameObject.SetActive(visible); bar.gameObject.SetActive(visible); }
             if (!visible) { wasVisible = false; return; }
