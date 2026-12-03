@@ -17,8 +17,8 @@ namespace BorderRepair.RepairProps
         const int SortingOrder = 600;   // over the help sheet's 500
         const int StartIndex = 0, QuitIndex = 1;
 
-        public static string Title => "地下义体维修处";
-        public static string Subtitle => "BORDER REPAIR STATION";
+        public static string Title => "港口修理店";
+        public static string Subtitle => "HARBOR REPAIR SHOP";
         public static readonly string[] MenuItems = { "开始营业", "退出" };
 
         // FirstPersonWalker takes the cursor back every frame unless a request is open, so this is what keeps it free.

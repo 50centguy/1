@@ -48,7 +48,7 @@ namespace BorderRepair.EditorTools
             // 顶栏
             var top = Panel("TopBar", root, new Color(0.05f, 0.06f, 0.08f, 0.95f));
             Place(top.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(0, 64));
-            var caseHeader = Label(top.transform, "CaseHeader", "边境维修站", 26, TextAnchor.MiddleLeft, FontStyle.Bold);
+            var caseHeader = Label(top.transform, "CaseHeader", "港口修理店", 26, TextAnchor.MiddleLeft, FontStyle.Bold);
             Place(caseHeader.rectTransform, new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 0.5f), new Vector2(24, 0), new Vector2(560, 0));
             var stage = Label(top.transform, "Stage", "", 22, TextAnchor.MiddleCenter);
             Place(stage.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(740, 0));

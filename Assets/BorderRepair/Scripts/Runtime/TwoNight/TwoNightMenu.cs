@@ -155,7 +155,7 @@ namespace BorderRepair.TwoNight
             root.transform.SetParent(transform, false);
             TwoNightUi.Canvas(root, 10);
             var p = TwoNightUi.Panel(root.transform, "Menu", new Vector2(0.5f, 0.5f), new Vector2(-380, 260), new Vector2(760, 520));
-            TwoNightUi.Label(p, "Title", "边境维修站 · 两晚切片", font, 34, new Vector2(40, -36), new Vector2(680, 50), TwoNightUi.TextMain, TextAnchor.UpperLeft, FontStyle.Bold);
+            TwoNightUi.Label(p, "Title", "港口修理店 · 两晚切片", font, 34, new Vector2(40, -36), new Vector2(680, 50), TwoNightUi.TextMain, TextAnchor.UpperLeft, FontStyle.Bold);
             TwoNightUi.Label(p, "Sub", "第一晚：收藏家的通讯器、账本、七号打烊后的异常。第二晚：开始检查七号。", font, 17, new Vector2(40, -92), new Vector2(680, 50), TwoNightUi.TextDim);
             AddLanguageButtons(p);
             NewButton = TwoNightUi.Button(p, "New", "开始新游戏", font, new Vector2(40, -170), new Vector2(300, 52), NewGame, true);

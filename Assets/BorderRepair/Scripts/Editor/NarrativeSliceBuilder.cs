@@ -97,7 +97,7 @@ namespace BorderRepair.EditorTools
             if (newShift) shift = ScriptableObject.CreateInstance<RepairShiftData>();
             if (newShift || overwrite)
             {
-                shift.shiftTitle = "边境维修站 · 夜班";
+                shift.shiftTitle = "港口修理店 · 夜班";
                 shift.targetDurationSeconds = 480f;
                 shift.cases = new List<RepairCaseData> { caseData };
             }

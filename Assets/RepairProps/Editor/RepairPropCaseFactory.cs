@@ -55,7 +55,7 @@ namespace BorderRepair.RepairProps.Editor
                 prefabs[kind] = prefab;
             }
             var shift = LoadOrCreate<RepairShiftData>(ShiftPath);
-            shift.shiftTitle = "边境维修站：保留原件";
+            shift.shiftTitle = "港口修理店：保留原件";
             shift.cases.Clear();
             foreach (RepairPropKind kind in Enum.GetValues(typeof(RepairPropKind)))
             {

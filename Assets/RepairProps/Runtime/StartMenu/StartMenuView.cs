@@ -328,9 +328,9 @@ namespace BorderRepair.RepairProps
         public void Relabel()
         {
             bool english = GameLocalization.Language == GameLanguage.English;
-            title.text = Say("边境维修站", "辺境修理所", "Border Repair Station");
+            title.text = Say("港口修理店", "港の修理店", "Harbor Repair Shop");
             title.fontSize = english ? 48 : 60;
-            subtitle.text = english ? "B1  //  CYBERWARE REPAIR  //  TWO-NIGHT DEMO" : Say("BORDER REPAIR STATION  //  B1 義体修理  //  两晚试玩版", "BORDER REPAIR STATION  //  B1 義体修理  //  二夜体験版", "");
+            subtitle.text = english ? "B1  //  CYBERWARE REPAIR  //  TWO-NIGHT DEMO" : Say("HARBOR REPAIR SHOP  //  B1 義体修理  //  两晚试玩版", "HARBOR REPAIR SHOP  //  B1 義体修理  //  二夜体験版", "");
             hints.text = Say("方向键 选择    Enter / 左键 确认    F1 操作", "方向キー 選択    Enter / 左クリック 決定    F1 操作ガイド", "Arrows  select    Enter / click  confirm    F1  controls");
             warnText.text = Say("视觉链路中断", "視覚リンク切断", "VISUAL LINK LOST");
             foreach (var line in lines)

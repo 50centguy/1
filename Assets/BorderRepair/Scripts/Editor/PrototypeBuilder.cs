@@ -53,7 +53,7 @@ namespace BorderRepair.EditorTools
         [MenuItem("Border Repair/Old/Open Prototype Scene", priority = 10020)]
         static void MenuOpenScene()
         {
-            if (!File.Exists(ScenePath)) { EditorUtility.DisplayDialog("边境维修站", "场景尚未生成，请先执行 Border Repair > Build Prototype。", "好"); return; }
+            if (!File.Exists(ScenePath)) { EditorUtility.DisplayDialog("港口修理店", "场景尚未生成，请先执行 Border Repair > Build Prototype。", "好"); return; }
             if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) EditorSceneManager.OpenScene(ScenePath);
         }
 
@@ -224,7 +224,7 @@ namespace BorderRepair.EditorTools
             if (isNew) asset = ScriptableObject.CreateInstance<RepairShiftData>();
             if (isNew || overwrite)
             {
-                asset.shiftTitle = "边境维修站";
+                asset.shiftTitle = "港口修理店";
                 asset.targetDurationSeconds = 300f;
                 asset.cases = new List<RepairCaseData>(cases);
             }

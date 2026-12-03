@@ -92,7 +92,7 @@ namespace BorderRepair.TwoNight.EditorTools
 
             var shift = AssetDatabase.LoadAssetAtPath<RepairShiftData>(ShiftPath);
             if (shift == null) { shift = ScriptableObject.CreateInstance<RepairShiftData>(); AssetDatabase.CreateAsset(shift, ShiftPath); }
-            shift.shiftTitle = "第一晚 · 边境维修站";
+            shift.shiftTitle = "第一晚 · 港口修理店";
             shift.targetDurationSeconds = 300f;
             shift.cases = new List<RepairCaseData> { c };
             EditorUtility.SetDirty(shift);

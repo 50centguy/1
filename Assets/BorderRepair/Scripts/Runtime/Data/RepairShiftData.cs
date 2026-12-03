@@ -7,7 +7,7 @@ namespace BorderRepair.Data
     [CreateAssetMenu(menuName = "Border Repair/Repair Shift", fileName = "RepairShift")]
     public class RepairShiftData : ScriptableObject
     {
-        public string shiftTitle = "边境维修站";
+        public string shiftTitle = "港口修理店";
         [Tooltip("目标营业时长（秒），仅用于显示，不会强制结束。")]
         public float targetDurationSeconds = 300f;
         public List<RepairCaseData> cases = new List<RepairCaseData>();

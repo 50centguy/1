@@ -9,8 +9,8 @@ namespace BorderRepair.RepairProps.Tests
         [Test]
         public void PublishedStringsAreTheOnesAgreedFor()
         {
-            Assert.AreEqual("地下义体维修处", ClinicStartScreenRuntime.Title);
-            Assert.AreEqual("BORDER REPAIR STATION", ClinicStartScreenRuntime.Subtitle);
+            Assert.AreEqual("港口修理店", ClinicStartScreenRuntime.Title);
+            Assert.AreEqual("HARBOR REPAIR SHOP", ClinicStartScreenRuntime.Subtitle);
             CollectionAssert.AreEqual(new[] { "开始营业", "退出" }, ClinicStartScreenRuntime.MenuItems);
         }
 
