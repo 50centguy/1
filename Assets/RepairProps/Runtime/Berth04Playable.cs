@@ -87,7 +87,7 @@ namespace BorderRepair.RepairProps
 #if UNITY_EDITOR
             return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(path, new LoadSceneParameters(mode));
 #else
-            return SceneManager.LoadSceneAsync(path, mode);
+            return SceneManager.LoadSceneAsync(SceneUtility.GetBuildIndexByScenePath(path), mode);
 #endif
         }
     }

@@ -102,8 +102,17 @@ namespace BorderRepair.RepairProps
 #if UNITY_EDITOR
             return UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEditor.SceneAsset>(path) != null;
 #else
-            return Application.CanStreamedLevelBeLoaded(path);
+            return SceneUtility.GetBuildIndexByScenePath(path) >= 0;
 #endif
+        }
+
+        internal static void OfferBerthIfAvailable(TwoNightMenu menu)
+        {
+            if (menu == null || menu.NewButton == null || menu.ReturnButton != null ||
+                menu.NewButton.transform.parent.Find("EnterBerthClinic") != null) return;
+            if (CanLoad(Berth04Playable.EntryScene) && CanLoad(Berth04Playable.PlayableClinicScene) &&
+                CanLoad(Berth04Playable.DistrictScene))
+                menu.OfferBerthClinic(() => Return(Berth04Playable.EntryScene));
         }
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -126,12 +135,10 @@ namespace BorderRepair.RepairProps
                 return;
             }
             if (mode == LoadSceneMode.Single &&
-                (scene.name == TwoNightScenes.Menu || scene.name == TwoNightScenes.ClinicMenu) &&
-                CanLoad(Berth04Playable.EntryScene) && CanLoad(Berth04Playable.PlayableClinicScene) &&
-                CanLoad(Berth04Playable.DistrictScene))
+                (scene.name == TwoNightScenes.Menu || scene.name == TwoNightScenes.ClinicMenu))
             {
                 var menu = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<TwoNightMenu>()).FirstOrDefault();
-                if (menu != null) menu.OfferBerthClinic(() => Return(Berth04Playable.EntryScene));
+                OfferBerthIfAvailable(menu);
             }
             // Also support callers that load the shared clinic directly from its menu.
             if (scene.name == TwoNightScenes.Clinic && ReturnScenePath != null && CanLoad(ReturnScenePath))
@@ -298,7 +305,8 @@ namespace BorderRepair.RepairProps
 #if UNITY_EDITOR
             UnityEditor.SceneManagement.EditorSceneManager.LoadSceneInPlayMode(path, new LoadSceneParameters(LoadSceneMode.Single));
 #else
-            if (Application.CanStreamedLevelBeLoaded(path)) SceneManager.LoadScene(path);
+            int index = SceneUtility.GetBuildIndexByScenePath(path);
+            if (index >= 0) SceneManager.LoadScene(index);
             else Debug.LogWarning("[Launcher] " + path + " is not in the build; staying in the main clinic.");
 #endif
         }

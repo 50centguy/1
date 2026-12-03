@@ -46,6 +46,8 @@ namespace BorderRepair.RepairProps
             if (!scene.isLoaded || UnityEngine.XR.XRSettings.isDeviceActive) return;
             var menu = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<TwoNightMenu>()).FirstOrDefault();
             if (menu == null || menu.NewButton == null || menu.GetComponent<StartMenu>() != null) return;
+            // The first player scene can already be loaded when the launcher attaches.
+            if (mode == LoadSceneMode.Single) RepairPropLauncher.OfferBerthIfAvailable(menu);
             // only where a night starts in the B1, or over a live B1
             if (menu.ReturnButton == null && menu.NewButton.transform.parent.Find("EnterBerthClinic") == null) return;
             menu.gameObject.AddComponent<StartMenu>().Build(menu);
