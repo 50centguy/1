@@ -26,10 +26,13 @@ namespace BorderRepair.RepairProps
         sealed class Arm
         {
             public string tool;
+            public MoritaArmSkin skin;
+            public Transform[] sleeves;
+            public float drop, precision;
             public Transform shoulder, fore, spin, carriage, column;
             public Quaternion shoulderRest, foreRest, spinRest, carriageRest;
             public Vector3 pitchAxis, foldAxis, spinAxis, inward;   // world, at rest
-            public Vector3 shoulderRestPos, carriageRestPos, tipLocal;
+            public Vector3 shoulderRestPos, carriageRestPos, tipLocal, lastAim;
             public float upper, lower, home;   // joint to joint, elbow to tool tip; angle around the ring at rest
             public float spinAngle, work, workTarget, stance, drive;
         }
@@ -40,6 +43,7 @@ namespace BorderRepair.RepairProps
         readonly List<Arm> arms = new List<Arm>();
         GameObject gantry;
         Light lamp;
+        internal Material ServiceFinish { get; private set; }
         float deploy, turn, turnTarget;
         Vector3 center, aim;
         string driven;
@@ -62,7 +66,19 @@ namespace BorderRepair.RepairProps
         /// <summary>Where the driven arm is told to put its tool tip.</summary>
         public Vector3 Aim => aim;
         /// <summary>How far the shoulder of an arm has dropped on its column (m).</summary>
-        public float Drop(string tool) => arms.FirstOrDefault(a => a.tool == tool)?.column is Transform c && c.gameObject.activeSelf ? c.localScale.y * 2 : 0;
+        public float Drop(string tool) => arms.FirstOrDefault(a => a.tool == tool)?.drop ?? 0;
+
+        internal Vector3 PrecisionMount(string tool)
+        {
+            var arm = arms.FirstOrDefault(a => a.tool == tool);
+            return arm?.skin != null ? arm.skin.coupling.position : TipPoint(tool);
+        }
+
+        internal void SetPrecision(string tool, float amount)
+        {
+            var arm = arms.FirstOrDefault(a => a.tool == tool);
+            if (arm != null) arm.precision = amount;
+        }
 
         public void Link(bool on)
         {
@@ -77,7 +93,7 @@ namespace BorderRepair.RepairProps
             var arm = tool != null ? arms.FirstOrDefault(a => a.tool == tool) : null;
             if (arm == null) { driven = null; return; }
             bool fresh = driven != tool;
-            driven = tool; aim = tip;
+            driven = tool; aim = tip; arm.lastAim = tip;
             float wanted = Mathf.DeltaAngle(arm.home, AngleAround(tip));
             if (fresh || Mathf.Abs(Mathf.DeltaAngle(turnTarget, wanted)) > RetargetAngle) turnTarget = wanted;
         }
@@ -89,6 +105,7 @@ namespace BorderRepair.RepairProps
             aim = tip;
             var arm = arms.FirstOrDefault(a => a.tool == driven);
             if (arm == null) return;
+            arm.lastAim = tip;
             // The carriages turn again only when the aim has gone well round the ring; small moves are the stem's yaw.
             float wanted = Mathf.DeltaAngle(arm.home, AngleAround(tip));
             if (Vector3.ProjectOnPlane(tip - center, Vector3.up).magnitude > .08f && Mathf.Abs(Mathf.DeltaAngle(turnTarget, wanted)) > RetargetAngle) turnTarget = wanted;
@@ -169,6 +186,7 @@ namespace BorderRepair.RepairProps
                 hidden.Add(renderer);
             }
 
+            ServiceFinish = MoritaArmSkin.CreateFinish();
             var all = gantry.GetComponentsInChildren<Transform>(true);
             Transform Find(string name) => all.FirstOrDefault(t => t.name == name);
             foreach (var shoulder in all.Where(t => t.name.StartsWith("BGT_Arm_", StringComparison.Ordinal) && t.name.EndsWith("_Shoulder", StringComparison.Ordinal)))
@@ -196,6 +214,20 @@ namespace BorderRepair.RepairProps
                 arm.lower = Vector3.Distance(tip, fore.position);
                 arm.home = Vector3.SignedAngle(Vector3.forward, Vector3.ProjectOnPlane(shoulder.position - floor, Vector3.up), Vector3.up);
                 arm.column = Column(shoulder, tool);
+                if (gameObject.scene.path == RepairBenchV2Runtime.PlayableClinicPath || MoritaArmSkin.IsAuxiliary(tool))
+                    arm.skin = MoritaArmSkin.Fit(tool, carriage, shoulder, fore, spin, tip, ServiceFinish);
+                if (arm.skin != null)
+                {
+                    arm.sleeves = new Transform[4];
+                    for (int n = 0; n < arm.sleeves.Length; n++)
+                    {
+                        var tube = n == 0 ? arm.column : Column(shoulder, tool + "_" + n);
+                        float diameter = .043f - .006f * n;
+                        var inherited = tube.lossyScale;
+                        tube.localScale = Vector3.Scale(tube.localScale, new Vector3(diameter / inherited.x, .1375f / inherited.y, diameter / inherited.z));
+                        arm.sleeves[n] = tube;
+                    }
+                }
                 arms.Add(arm);
             }
             center = floor;
@@ -274,7 +306,7 @@ namespace BorderRepair.RepairProps
                 float pitch = Mathf.Lerp(ParkShoulder, DeployShoulder, s) + sway + dip, fold = Mathf.Lerp(ParkElbow, DeployElbow, s) - sway, yaw = 0, drop = 0;
                 if (a.drive > 0)
                 {
-                    Solve(a, ring, aim, out float p, out float f, out float y, out float d);
+                    Solve(a, ring, a.lastAim, out float p, out float f, out float y, out float d);
                     float k = Mathf.SmoothStep(0, 1, a.drive);
                     pitch = Mathf.Lerp(pitch, p, k); fold = Mathf.Lerp(fold, f, k); yaw = Mathf.Lerp(0, y, k); drop = Mathf.Lerp(0, d, k);
                 }
@@ -286,7 +318,17 @@ namespace BorderRepair.RepairProps
                 // The forearm hangs from the upper arm (a child of the shoulder): its rest axis moves with the shoulder.
                 var foreTurn = Quaternion.AngleAxis(fold, shoulderTurn * a.foldAxis);
                 a.fore.rotation = foreTurn * shoulderTurn * a.foreRest;
-                if (a.column != null)
+                a.drop = drop;
+                if (a.sleeves != null)
+                {
+                    for (int n = 0; n < a.sleeves.Length; n++)
+                    {
+                        var tube = a.sleeves[n];
+                        tube.SetPositionAndRotation(shoulderAt + Vector3.up * (.1375f - drop * (n + 1) / 4), Quaternion.identity);
+                        if (!tube.gameObject.activeSelf) tube.gameObject.SetActive(true);
+                    }
+                }
+                else if (a.column != null)
                 {
                     // The telescopic column from the carriage down to the dropped shoulder hub.
                     bool show = drop > .004f;
@@ -299,6 +341,7 @@ namespace BorderRepair.RepairProps
                     }
                 }
                 float spinning = Mathf.Max(s, a.drive);
+                a.skin?.Pose(a.spinAngle, a.precision);
                 if (a.spin == null) continue;
                 a.spinAngle = (a.spinAngle + dt * 720f * spinning) % 360f;
                 var carried = foreTurn * shoulderTurn;
@@ -353,6 +396,7 @@ namespace BorderRepair.RepairProps
 
         void OnDestroy()
         {
+            if (ServiceFinish != null) Destroy(ServiceFinish);
             foreach (var renderer in hidden) if (renderer != null) renderer.forceRenderingOff = false;
             if (gantry != null) Destroy(gantry);
             if (Current == this) Current = null;

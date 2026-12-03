@@ -1,0 +1,72 @@
+{
+  "head_triangles": {
+    "CutterHead": 540,
+    "CutterWheel": 672,
+    "ScannerHead": 676,
+    "SuctionHead": 944
+  },
+  "station_triangles": {
+    "Scanner": 7380,
+    "Cutter": 7916,
+    "Suction": 7648
+  },
+  "old_three": 5500,
+  "common_body": 6704,
+  "whole_B1_gantry_excluding_sleeves_and_precision": 57828,
+  "rigid_meshes_checked": 31,
+  "frames": 162,
+  "worst_metric_delta": 2.980232238769531e-07,
+  "max_working_tip_target_error_m": 2.4620758953479386e-07,
+  "depths_m": {
+    "Scanner": {
+      "mesh_lowest_m": 0.5870000123977661,
+      "datum_m": 0.5870000123977661,
+      "original_m": 0.5870000124
+    },
+    "Cutter": {
+      "mesh_lowest_m": 0.6318717002868652,
+      "datum_m": 0.6318717002868652,
+      "original_m": 0.6318717003
+    },
+    "Suction": {
+      "mesh_lowest_m": 0.6850000023841858,
+      "datum_m": 0.6850000023841858,
+      "original_m": 0.6849999428
+    }
+  },
+  "cutter_axis_m": 0.5850000381,
+  "cutter_guard_radial_min_clearance_m": 0.0019072605022739872,
+  "imported_asset_sha256": "b4f311b030378f16a8bf6bf425f80b338691a2a5f5027c0cead53d4684dea0fd",
+  "unity_playmode": "pending coordinated session",
+  "proof": "Offline Blender reconstruction of the gantry pose math; representative prescribed trajectories.",
+  "cutter_spins_sampled": 120,
+  "cutter_housing_triangle_intersections": 0,
+  "open_nozzle_depth_to_first_surface_m": 0.08049999982118607,
+  "body_uv0_reimport": "Verified single UV; equals the authored render UV for every body mesh.",
+  "shared_body_sha256": "493b3289b6b30afc26e3e51f95f686c22c60a50f37dcbad3e88ea2f0ad19c0de",
+  "verified_resource_hashes": {
+    "MoritaServiceHeads.fbx": "b4f311b030378f16a8bf6bf425f80b338691a2a5f5027c0cead53d4684dea0fd",
+    "MoritaOverheadSkin.fbx": "493b3289b6b30afc26e3e51f95f686c22c60a50f37dcbad3e88ea2f0ad19c0de",
+    "MoritaArm_BaseColor.jpg": "c7a14de6083937dd9ff75073d524cb9af278d6ce58b6a669c0b9722aee55f826",
+    "MoritaArm_MetalSmooth.png": "57fc1d82c73d51b7af18ca38248f8d916f134dbc8fd1ad83fea2a43186c4eecf"
+  },
+  "renderers_excluding_sleeves": {
+    "new_heads": 4,
+    "per_new_station": {
+      "Scanner": 6,
+      "Cutter": 7,
+      "Suction": 6
+    },
+    "sleeves_per_station": 4,
+    "material_slots_per_new_mesh": 1
+  },
+  "scene_scope": {
+    "PlayableClinic": "B1 six skinned, scan plus existing swap procedure",
+    "FourPropsClinic": "three new heads for existing scan, tape.cut, socket.clean; other three keep prior assets"
+  },
+  "compilation": [
+    "BorderRepair.TwoNight.Runtime",
+    "BorderRepair.RepairProps.Runtime",
+    "BorderRepair.RepairProps.UI.Tests.PlayMode"
+  ]
+}
