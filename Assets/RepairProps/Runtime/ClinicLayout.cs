@@ -50,6 +50,26 @@ namespace BorderRepair.RepairProps
         const float StockShiftX = .70f;
         Mesh floorStockMesh;
         static readonly Vector3 DockShift = Vector3.right * DockShiftX;
+        [SerializeField, HideInInspector] bool dockPlacementBaked;
+
+        // The stand, robot and service light are scene objects. Store their final B1
+        // poses so a designer sees the same clearance in Scene view as in Play.
+        public bool BakeDockPlacement(Action<Transform> recordOverride = null)
+        {
+            if (dockPlacementBaked) return false;
+            foreach (var root in gameObject.scene.GetRootGameObjects())
+            foreach (var part in root.GetComponentsInChildren<Transform>(true))
+            {
+                string n = part.name;
+                if (n != "Unit07ServiceDock" && n != "UNIT07_RobotV4_DockReady" &&
+                    n != "COL_Unit07Frame" && !n.StartsWith("Dock_ServiceLight", StringComparison.Ordinal)) continue;
+                part.position += DockShift;
+                recordOverride?.Invoke(part);
+            }
+            dock.offset += DockShift;
+            dockPlacementBaked = true;
+            return true;
+        }
 
         void Awake()
         {
@@ -58,17 +78,14 @@ namespace BorderRepair.RepairProps
             if (!IsPlayableB1) return;
             // Scene-authored station roots are already in B1 coordinates. The incident keys,
             // engine viewpoints and inspection fill are still in the original clinic frame.
-            dock.offset += DockShift;
+            BakeDockPlacement();
             foreach (var root in gameObject.scene.GetRootGameObjects())
             {
                 foreach (var t in root.GetComponentsInChildren<Transform>(true))
                 {
                     string n = t.name;
                     if (n == "Unit07ServiceDock") FitDockSolids(t);
-                    if (n == "Unit07ServiceDock" || n == "UNIT07_RobotV4_DockReady" ||
-                        n == "COL_Unit07Frame" || n.StartsWith("Dock_ServiceLight", StringComparison.Ordinal))
-                        t.position += DockShift;
-                    else if (n == "RP_EngineBay" || n == "CamPose_Dock" ||
+                    if (n == "RP_EngineBay" || n == "CamPose_Dock" ||
                              n.StartsWith("CamPose_Engine", StringComparison.Ordinal) ||
                              n.StartsWith("Dock_InspectionFill", StringComparison.Ordinal))
                         t.SetPositionAndRotation(P(Station.Dock, t.position), Q(Station.Dock) * t.rotation);
@@ -271,6 +288,13 @@ namespace BorderRepair.RepairProps
                     corner.localScale = Vector3.Scale(corner.localScale, new Vector3(1f, .56f, 1f));
                 }
                 Active.MoveFloorStock(root.Find("TradeCounterV2/ZC_ShelfGoods"));
+                // Leave the floor in front of the B1 heater clear. Inactive meshes are still batch candidates.
+                var stool = root.Find("TradeCounterV2/ZC_Stool");
+                if (stool)
+                {
+                    stool.gameObject.SetActive(false);
+                    if (stool.TryGetComponent<MeshFilter>(out var filter)) filter.sharedMesh = null;
+                }
             }
             // What the player walks into: the counter (its run and the angled wing, by their own meshes, not one box round
             // the L), the stool and the racking. On Ignore Raycast, so the pointer still reaches the trays and goods.

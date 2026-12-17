@@ -223,7 +223,7 @@ namespace BorderRepair.FirstOrder.Slice
 
         Text Label(Transform parent, string name, string text, int size, Vector2 pos, Vector2 box, Color color, FontStyle style = FontStyle.Normal)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            var go = new GameObject(name, typeof(RectTransform), typeof(global::BorderRepair.LocalizedText));
             go.transform.SetParent(parent, false);
             var rt = (RectTransform)go.transform;
             rt.anchorMin = rt.anchorMax = new Vector2(0, 1);

@@ -10,9 +10,12 @@ namespace BorderRepair.RepairProps
     {
         void Awake()
         {
-            var run = RepairPropLauncher.Resuming(gameObject.scene) ? TwoNightRun.Current : TwoNightRun.NewGame(null, true);
+            bool resuming = RepairPropLauncher.Resuming(gameObject.scene);
+            bool newStory = RepairPropLauncher.ConsumeNewStory(gameObject.scene);
+            var run = resuming ? TwoNightRun.Current : TwoNightRun.NewGame(null, true);
             run.clinicOrigin = gameObject.scene.path == Berth04Playable.PlayableClinicScene && Berth04Playable.Current != null
                 ? ClinicOrigin.Berth04 : ClinicOrigin.RepairProps;
+            if (!resuming) run.threeNightStory = newStory && run.clinicOrigin == ClinicOrigin.Berth04;
         }
     }
 }

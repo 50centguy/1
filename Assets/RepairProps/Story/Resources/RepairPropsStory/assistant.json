@@ -54,6 +54,46 @@
       ]
     },
     {
+      "key": "morita-door",
+      "lines": [
+        {
+          "face": "Signal",
+          "text": "门口有人。敲了两下，是金属声。"
+        }
+      ]
+    },
+    {
+      "key": "courier-go",
+      "lines": [
+        {
+          "face": "Signal",
+          "text": "无人机呼叫。下一件到门口了，我去接。"
+        }
+      ]
+    },
+    {
+      "key": "courier-out",
+      "lines": [
+        {
+          "face": "Carry",
+          "text": "修好的这件，我送到门口。"
+        },
+        {
+          "face": "Smile",
+          "text": "同一架无人机会把下一件带来。"
+        }
+      ]
+    },
+    {
+      "key": "courier-back",
+      "lines": [
+        {
+          "face": "Happy",
+          "text": "接到了。寄修单与实物一致，放在接收区。"
+        }
+      ]
+    },
+    {
       "key": "after-call:rent-n1",
       "lines": [
         {
@@ -140,6 +180,10 @@
     {
       "key": "hint-in-repair",
       "text": "台上那件还没修完。缺配件就开采购单，我去搬。"
+    },
+    {
+      "key": "hint-ready-for-courier",
+      "text": "修好的东西放到柜台交付区，我送到门口。"
     },
     {
       "key": "hint-ready-for-delivery",

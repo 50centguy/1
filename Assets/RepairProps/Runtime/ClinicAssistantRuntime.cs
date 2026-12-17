@@ -22,7 +22,7 @@ namespace BorderRepair.RepairProps
     // Runtime only. The robot's pose, arm overlay, tray and screen are put back exactly the moment the counter closes
     // (before the incident takes the robot over) and when the scene unloads; RobotV4 assets are not touched.
     [DefaultExecutionOrder(1000)]   // after the Animator and TrayCarryOverlay have written the bones this frame
-    public sealed class ClinicAssistantRuntime : MonoBehaviour
+    public sealed partial class ClinicAssistantRuntime : MonoBehaviour
     {
         public const string ScenePath = RepairBenchV2Runtime.ScenePath;
         public enum Face { Smile, Blink, Talk, Happy, Worry, Sleep, Signal, Carry }
@@ -139,9 +139,10 @@ namespace BorderRepair.RepairProps
             crateMaterial = trayRenderer != null ? trayRenderer.sharedMaterial : null;
             stripeMaterial = robot.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials)
                 .FirstOrDefault(m => m != null && m.name.Contains("WarningYellow"));
+            BindCourier();
         }
 
-        bool ShouldEngage => clinic != null && clinic.Initialized && clinic.State != null && clinic.State.phase == TwoNightPhase.Night1Counter;
+        bool ShouldEngage => !Berth04Opening.Active && clinic != null && clinic.Initialized && clinic.State != null && clinic.State.phase == TwoNightPhase.Night1Counter;
 
         void Update()
         {
@@ -157,6 +158,7 @@ namespace BorderRepair.RepairProps
             Watch(now);
             Click();
             Speak(now);
+            CourierUpdate();
             if (!Busy && pendingHauls > 0) { pendingHauls--; StartCoroutine(Haul()); }
             if (benchCrate != null && !Busy && now - benchCrateAt > 60f) Destroy(benchCrate);
         }
@@ -172,6 +174,7 @@ namespace BorderRepair.RepairProps
                 crate.transform.SetPositionAndRotation(new Vector3(b.center.x, b.max.y + CrateSize.y * .5f, b.center.z),
                     Quaternion.LookRotation(forward.sqrMagnitude > 1e-4f ? forward : Vector3.forward));
             }
+            SeatCargo();
             if (hitbox != null) hitbox.transform.SetPositionAndRotation(robot.position, robot.rotation);
             PaintFace(Time.unscaledTime);
         }
@@ -208,6 +211,7 @@ namespace BorderRepair.RepairProps
             if (!engaged) return;
             engaged = false;
             StopAllCoroutines();
+            if (gameObject.scene.isLoaded) EndTrip();
             Busy = false; pendingHauls = 0; crateOnTray = false;
             robot.SetPositionAndRotation(homePosition, homeRotation);
             ReturnTray();
@@ -227,6 +231,7 @@ namespace BorderRepair.RepairProps
         void OnDestroy()
         {
             if (robot != null) Release();
+            UnbindCourier();
             foreach (var texture in faces.Values) if (texture != null) Destroy(texture);
             if (Current == this) Current = null;
         }
@@ -313,7 +318,7 @@ namespace BorderRepair.RepairProps
                 clinic.Carrying ? RepairPropStoryText.AssistantHint("hint-carrying") :
                 clinic.HasPendingCase ? RepairPropStoryText.AssistantHint("hint-pending-case") :
                 clinic.TradeState == ClinicTradeState.InRepair ? RepairPropStoryText.AssistantHint("hint-in-repair") :
-                clinic.TradeState == ClinicTradeState.ReadyForDelivery ? RepairPropStoryText.AssistantHint("hint-ready-for-delivery") : null;
+                clinic.TradeState == ClinicTradeState.ReadyForDelivery ? RepairPropStoryText.AssistantHint(CourierOrder ? "hint-ready-for-courier" : "hint-ready-for-delivery") : null;
             var banter = new List<string>(RepairPropStoryText.Banter);
             foreach (var extra in RepairPropStoryText.BanterAfterCall) if (said.Contains(extra.afterCall)) banter.Add(extra.text);
             if (hint != null) Say(hint, Busy ? Face.Carry : Face.Smile);
@@ -321,6 +326,9 @@ namespace BorderRepair.RepairProps
         }
 
         // ---- hauling ------------------------------------------------------------------------------------------
+
+        /// <summary>Says a group from assistant.json once per run (something the clinic's own events cannot tell it).</summary>
+        public void Announce(string group) { if (engaged) OnceGroup(group); }
 
         /// <summary>Queues a parts run (also used by tests and the capture tour).</summary>
         public void RequestHaul() { if (engaged) pendingHauls++; }
@@ -436,7 +444,7 @@ namespace BorderRepair.RepairProps
             float length = 0;
             for (int i = 1; i < points.Length; i++) length += Vector3.Distance(points[i - 1], points[i]);
             if (length < 1e-3f) yield break;
-            float duration = length / Speed + .6f;
+            float duration = length / (Speed * pace) + .6f;
             Vector3 last = points[0];
             for (float t = 0; t < duration; t += Time.deltaTime)
             {
@@ -572,11 +580,11 @@ namespace BorderRepair.RepairProps
             portrait = Child("Screen", feed, 2, -2, 96, 72).gameObject.AddComponent<RawImage>(); portrait.raycastTarget = false;
             var feedFrame = Child("Frame", feed, 0, 0, 100, 76).gameObject.AddComponent<Image>();
             feedFrame.sprite = RepairPropCyberStyle.Bracket; feedFrame.type = Image.Type.Sliced; feedFrame.color = RepairPropCyberStyle.Amber; feedFrame.raycastTarget = false;
-            speech = Child("Speech", card, 118, -8, 254, 62).gameObject.AddComponent<Text>();
+            speech = Child("Speech", card, 118, -8, 254, 62).gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             speech.font = font; speech.fontSize = 14; speech.color = RepairPropCyberStyle.Ink; speech.raycastTarget = false; speech.supportRichText = false;
             speech.alignment = TextAnchor.UpperLeft; speech.horizontalOverflow = HorizontalWrapMode.Wrap; speech.verticalOverflow = VerticalWrapMode.Overflow; speech.lineSpacing = 1.08f;
             HudMotion.TypeOn(speech, 34);
-            footer = Child("Footer", card, 118, -72, 254, 14).gameObject.AddComponent<Text>();
+            footer = Child("Footer", card, 118, -72, 254, 14).gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             footer.font = mono; footer.fontSize = 10; footer.color = RepairPropCyberStyle.AmberDim; footer.raycastTarget = false;
             footer.alignment = TextAnchor.MiddleLeft; footer.horizontalOverflow = HorizontalWrapMode.Overflow;
             card.gameObject.SetActive(false);

@@ -36,6 +36,7 @@ namespace BorderRepair.RepairProps.UI.Tests
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            MoritaArrival.Enabled = false;   // the next order follows at once
             previousRun = TwoNightRun.Current;
             previousSave = TwoNightSave.OverrideDirectory;
             previousTutorial = Berth04Playable.StartTutorial;
@@ -66,6 +67,7 @@ namespace BorderRepair.RepairProps.UI.Tests
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            MoritaArrival.Enabled = true;
             view?.Dispose();
             removeMouse?.Invoke();
             var cleanup = SceneManager.CreateScene("RxCleaningTestCleanup");
@@ -542,6 +544,7 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(flow.GetState("pass.signal"), Is.EqualTo(1));
             yield return Until(() => panel.FeedbackText.Contains("原调谐记录身份一致"), "original identity retest finding on screen");
             yield return FrontShot("11-reassembled-identity-retest", "接收稳定");
+            yield return ShowcaseAfterRealRepair(bridge, directory);
         }
 
         static float ExteriorUp(CleanableSurface cover) =>

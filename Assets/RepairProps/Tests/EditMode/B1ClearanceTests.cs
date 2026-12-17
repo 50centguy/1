@@ -45,6 +45,24 @@ namespace BorderRepair.RepairProps.Tests
         }
 
         [Test]
+        public void ParkedUnit07AndItsStand_ClearThePaintTrayInSceneView()
+        {
+            var clinic = EditorSceneManager.OpenScene(Berth04Playable.PlayableClinicScene, OpenSceneMode.Additive);
+            try
+            {
+                var parts = clinic.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<Transform>()).ToArray();
+                var tray = Drawn(One("Spill pan"));
+                tray.Expand(.04f);
+                foreach (var name in new[] { "UNIT07_RobotV4_DockReady", "Unit07ServiceDock" })
+                {
+                    var station = parts.Single(t => t.name == name);
+                    Assert.That(Drawn(station).Intersects(tray), Is.False, name + " overlaps the spray tray in Edit mode");
+                }
+            }
+            finally { EditorSceneManager.CloseScene(clinic, true); }
+        }
+
+        [Test]
         public void WaitingBench_FitsBetweenTheWaterDispenserAndTheDripBucket()
         {
             var bench = Drawn(One("Bench2 (kit)"));

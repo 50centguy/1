@@ -24,6 +24,10 @@ namespace BorderRepair.RepairProps.EditorTools
         [InitializeOnLoadMethod]
         static void WatchEditingScene()
         {
+            // A layout can already be open when these scripts are imported. Upgrade it
+            // in memory without reopening or saving over the designer's other edits.
+            EditorApplication.delayCall += () => UpgradeDock(SceneManager.GetSceneByPath(Berth04Playable.PlayableClinicScene));
+            EditorSceneManager.sceneOpened += (scene, _) => UpgradeDock(scene);
             SceneView.duringSceneGui += _ =>
             {
                 if (!EditorApplication.isPlayingOrWillChangePlaymode && Event.current.type == EventType.Repaint)
@@ -41,6 +45,22 @@ namespace BorderRepair.RepairProps.EditorTools
                         AssetDatabase.LoadAssetAtPath<SceneAsset>(previous);
                 SessionState.EraseString(PreviousPlayScene);
             };
+        }
+
+        static void UpgradeDock(Scene clinic)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode || !clinic.isLoaded ||
+                clinic.path != Berth04Playable.PlayableClinicScene) return;
+            foreach (var root in clinic.GetRootGameObjects())
+            {
+                if (!root.TryGetComponent<ClinicLayout>(out var layout)) continue;
+                if (layout.BakeDockPlacement(PrefabUtility.RecordPrefabInstancePropertyModifications))
+                {
+                    EditorSceneManager.MarkSceneDirty(clinic);
+                    Debug.Log("B1: aligned UNIT 07 and its service dock with the delivery route in Scene view.", layout);
+                }
+                break;
+            }
         }
 
         static void RefreshPreviewHose(Scene art)
@@ -77,10 +97,57 @@ namespace BorderRepair.RepairProps.EditorTools
             var root = B1WorkshopAuthoring.FindInScene(artScene);
             if (root == null)
                 root = CreatePreview(artScene, support, originals);
+            UpgradeDesk(artScene, root);
+            if (UpgradePegboard(root.transform.Find("维修台本体"),support,originals))
+                EditorSceneManager.MarkSceneDirty(artScene);
 
             SceneVisibilityManager.instance.Hide(originals.Select(renderer => renderer.gameObject).Distinct().ToArray(), false);
             UsePlayableEntry();
             return root.gameObject;
+        }
+
+        static bool UpgradePegboard(Transform bench, Transform support, Renderer[] originals)
+        {
+            var surface = bench.Find(B1WorkshopAuthoring.SurfaceName);
+            var desk = surface.Find("B1 desk accessories");
+            if (!desk) return false;
+            if (!surface.Find(B1PegboardLayout.KitPath))
+            {
+                // The original editable B1 predates the full-width shelf. Copy the same
+                // dressing that the game builds, keeping the artist's mat and tool homes.
+                var temporary = new GameObject("B1 shelf preview source");
+                try
+                {
+                    var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(BenchPrefabPath);
+                    var source = Object.Instantiate(prefab,temporary.transform,false).transform;
+                    RepairBenchV2Runtime.AlignToBenchTop(source,support);
+                    RepairBenchV2Runtime.BuildB1Visuals(source,temporary.transform,originals);
+                    var kit = source.Find(B1WorkshopAuthoring.SurfaceName + "/" + B1PegboardLayout.KitPath);
+                    var copied = Object.Instantiate(kit.gameObject,desk,false);
+                    copied.name = kit.name;
+                    string path = AssetDatabase.GenerateUniqueAssetPath(
+                        "Assets/RepairProps/Scenes/B1_InteriorArtAssets/B1_ShelfPreview.asset");
+                    SavePreviewAssets(copied,path);
+                    foreach (Transform item in desk)
+                        if (item.name == "Power supply shelf" || item.name == "Shelf bracket" || item.name == "Hand tool rail" ||
+                            item.name == "Tester and drawer plinth" || item.name == "W40 D11" || item.name == "W40 D20" || item.name == "W40 D28")
+                            item.gameObject.SetActive(false);
+                }
+                finally { Object.DestroyImmediate(temporary); }
+            }
+            if (!B1PegboardLayout.Install(bench)) return false;
+            var oldFixture = surface.Find("外部测试仪");
+            if (oldFixture)
+                foreach (var renderer in oldFixture.GetComponentsInChildren<Renderer>(true)) renderer.enabled=false;
+            return true;
+        }
+
+        internal static bool UpgradeDesk(Scene art, B1WorkshopAuthoring root)
+        {
+            if (!RepairBenchV2Runtime.UpgradeLDeskPreview(root.transform.Find("维修台本体"),
+                root.transform.Find("B1 Corner Workshop"))) return false;
+            EditorSceneManager.MarkSceneDirty(art);
+            return true;
         }
 
         static B1WorkshopAuthoring CreatePreview(Scene art, Transform support, Renderer[] originals)
@@ -151,7 +218,7 @@ namespace BorderRepair.RepairProps.EditorTools
             foreach (var filter in group.GetComponentsInChildren<MeshFilter>(true))
                 Collect(filter.sharedMesh);
 
-            var primary = assets.OfType<Mesh>().First();
+            var primary = assets.OfType<Mesh>().FirstOrDefault() ?? assets.First();
             AssetDatabase.CreateAsset(primary, assetPath);
             foreach (var asset in assets)
                 if (asset != primary) AssetDatabase.AddObjectToAsset(asset, assetPath);

@@ -24,6 +24,7 @@ namespace BorderRepair.RepairProps
         public static bool StartTutorial = true;
 
         public static Berth04Playable Current { get; private set; }
+        Berth04Opening opening;
         public bool Ready { get; private set; }
         public Berth04Join Join { get; private set; }
         public Berth04Marquee Marquee { get; private set; }
@@ -36,6 +37,9 @@ namespace BorderRepair.RepairProps
             if (Current != null && Current != this) { Destroy(gameObject); return; }
             Current = this;
             DontDestroyOnLoad(gameObject);
+            bool freshNight = !RepairPropLauncher.ResumedNight;
+            if (StartTutorial && freshNight && !UnityEngine.XR.XRSettings.isDeviceActive)
+                opening = gameObject.AddComponent<Berth04Opening>();
             StartCoroutine(Load());
         }
 
@@ -58,7 +62,7 @@ namespace BorderRepair.RepairProps
             }
             if (RepairBenchV2Runtime.Current is { } bench && bench.gameObject.scene == clinic)
                 bench.CompleteB1Placement(art);
-            if (StartTutorial && BorderRepair.TwoNight.TwoNightRun.Current?.phase != BorderRepair.TwoNight.TwoNightPhase.Night2Open && !UnityEngine.XR.XRSettings.isDeviceActive) ClinicTutorialRuntime.Begin();
+
 
             yield return LoadScene(DistrictScene, LoadSceneMode.Additive);
             var district = SceneManager.GetSceneByPath(DistrictScene);
@@ -73,10 +77,14 @@ namespace BorderRepair.RepairProps
             var host = new GameObject("Berth04 join (runtime only)");
             SceneManager.MoveGameObjectToScene(host, clinic);
             Join = host.AddComponent<Berth04Join>();
+            Berth04StreetDressing.Apply(district);
+            Berth04StreetRails.Apply(district);
+            Berth04StreetLighting.Apply(district);
             Join.Bind(clinic, district);
             // The street's snow keeps footprints and what is shovelled (Berth04Snow).
             host.AddComponent<Berth04Snow>().Bind(district, Join);
             Marquee = Berth04Marquee.Install(district);
+            if (opening) opening.Begin(Join);
             Ready = true;
         }
 

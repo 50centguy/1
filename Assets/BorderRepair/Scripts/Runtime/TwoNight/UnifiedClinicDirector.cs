@@ -11,7 +11,7 @@ using UnityEngine.UI;
 namespace BorderRepair.TwoNight
 {
     [DefaultExecutionOrder(-500)]
-    public class UnifiedClinicDirector : MonoBehaviour
+    public partial class UnifiedClinicDirector : MonoBehaviour
     {
         /// <summary>第一晚收藏家通讯器（TwoNightBuilder 生成的案例），只有它按通讯器合同记收入和耗材。</summary>
         public const string CollectorCaseId = "case_n1_collector_communicator";
@@ -58,6 +58,7 @@ namespace BorderRepair.TwoNight
             var bench = anchor == workAnchor ? anchor.GetComponentInParent<Renderer>() : null;
             return bench != null ? bench.bounds.max.y : anchor.TransformPoint(Vector3.up * tradeSupportHeight).y;
         }
+        public bool WaitingForOpening { get; set; }
         public bool Initialized { get; private set; }
         public string WholeEngineLog { get; private set; }
         public Vector3 BenchStandPoint => benchStandPoint;
@@ -116,10 +117,26 @@ namespace BorderRepair.TwoNight
         /// <summary>原型检视台（物件锚点、检视相机、检视灯）已经挪到房间维修台上：在台上修，不再是房间外的黑底舞台。</summary>
         public bool InspectionOnBench => stageOnBench;
         public float BenchTopWorldY => benchTopY;
-        public bool HasPendingCase => State != null && State.phase == TwoNightPhase.Night1Counter &&
+        string nextOrderHeld;
+        /// <summary>Why the next order has not come in yet (null: nothing keeps it). While set nothing is pending: no lamp, no parcel on the tray.</summary>
+        public string NextOrderHeld
+        {
+            get => nextOrderHeld;
+            set
+            {
+                if (nextOrderHeld == value) return;
+                nextOrderHeld = value;
+                if (!Initialized || State == null || !gameObject.scene.isLoaded) return;
+                if (value == null && State.ActiveTrade != null && pendingPreview == null) CreatePendingPreview();
+                RefreshStatus();
+            }
+        }
+        public bool HasPendingCase => nextOrderHeld == null && NextOrderDue;
+        /// <summary>There is a next order, whether or not something still keeps it.</summary>
+        public bool NextOrderDue => State != null && State.CustomerCounterOpen &&
             (State.ActiveTrade == null || (State.ActiveTrade.state == ClinicTradeState.Delivered &&
-                State.ActiveTrade.queueIndex + 1 < State.customerQueueCount));
-        public ClinicTradeState TradeState => State.ActiveTrade != null ? State.ActiveTrade.state : State.communicatorTrade;
+                !State.ThirdNightOpen && State.ActiveTrade.queueIndex + 1 < State.customerQueueCount));
+        public ClinicTradeState TradeState => State.ActiveTrade?.state ?? (State.ThirdNightOpen ? ClinicTradeState.AwaitingReceive : State.communicatorTrade);
         public TwoNightState State => TwoNightRun.Current;
 
         GameObject tradeUi;
@@ -163,12 +180,16 @@ namespace BorderRepair.TwoNight
             if (State.phase == TwoNightPhase.Night1Counter && State.customerTrades != null && State.customerTrades.Count > 0)
             {
                 // Only night-end is persisted. Reset receipts and session together on room reentry.
-                TwoNightRun.NewGame(economy, true);
+                var previous = State;
+                var fresh = TwoNightRun.NewGame(economy, true);
+                fresh.threeNightStory = previous.threeNightStory;
+                fresh.clinicOrigin = previous.clinicOrigin;
                 LastMessage = "未保存的营业进度已重置，本晚从第一件重新开始。";
             }
             State.unifiedClinic = true;
             if (State.communicatorSettled) State.communicatorTrade = ClinicTradeState.Delivered;
-            bool customerNight = State.phase == TwoNightPhase.Night1Counter || State.phase == TwoNightPhase.Night1Ledger;
+            bool customerNight = UsesCounter;
+            if (State.threeNightStory && customerNight) SelectStoryShift();
             if (customerNight) MoveInspectionToBench();          // 要在检视台自己的 Awake（按相机与锚点的相对位置定视线）之前
             consoleSetup.SetActive(customerNight);
             counter.gameObject.SetActive(customerNight);
@@ -199,13 +220,13 @@ namespace BorderRepair.TwoNight
             // The original station and dock initialize through their own Start methods.
             yield return null;
             while (workbenchLayoutPending) yield return null;
-            if (State.phase == TwoNightPhase.Night1Counter || State.phase == TwoNightPhase.Night1Ledger)
+            if (UsesCounter)
             {
                 station.enabled = false;
                 var item = station.Inspector.CurrentItem;
                 if (item == null || station.Session == null)
                 { Debug.LogError("[UnifiedClinic] Prototype console failed to initialize.", this); yield break; }
-                State.customerQueueCount = station.Session.CaseCount;
+                if (State.phase == TwoNightPhase.Night1Counter) State.customerQueueCount = station.Session.CaseCount;
                 CacheItemPose();
                 if (HasPendingCase) PlaceItem(receiveAnchor);
                 else station.Inspector.Clear();
@@ -236,14 +257,19 @@ namespace BorderRepair.TwoNight
 
         public bool Interact(ClinicTradeAction action)
         {
-            if (!Initialized || itemAway) return false;
+            if (!Initialized || itemAway || WaitingForOpening) return false;
             if (counter.DeliveryDialogueActive) return Refuse("正在交件，请稍等。");
-            if (State.phase != TwoNightPhase.Night1Counter) return Refuse("没有待接收的下一单。七号是内部工单。");
+            if (MidnightCheckoutDue && action == ClinicTradeAction.Deliver)
+            {
+                counter.DeliveryCompleted();
+                return true;
+            }
+            if (!State.CustomerCounterOpen) return Refuse("没有待接收的下一单。七号是内部工单。");
             switch (action)
             {
                 case ClinicTradeAction.Receive:
                     if (carried != null) return Refuse("手上已经拿着" + station.Session.CurrentCase.itemName + "，先放到维修台上。");
-                    if (!HasPendingCase) return Refuse("当前物品仍在处理中，不能再接收。");
+                    if (!HasPendingCase) return Refuse(nextOrderHeld ?? "当前物品仍在处理中，不能再接收。");
                     if (State.ActiveTrade != null)
                     {
                         if (!station.Session.NextCase()) return Refuse("下一单暂时不能接收。");
@@ -256,6 +282,7 @@ namespace BorderRepair.TwoNight
                     bool collectorContract = station.Session.CaseIndex == 0 && data.caseId == CollectorCaseId;
                     int income = collectorContract ? State.communicatorIncome : data.estimatedRepairCost;
                     int partsCost = collectorContract ? State.communicatorPartsCost : 0;
+                    if (State.ThirdNightOpen) income = TwoNightRun.CartridgeServiceFee;
                     if (!TwoNightRun.ReceiveCustomer(State, data.caseId, station.Session.CaseIndex, income, partsCost))
                         return Refuse("当前物品仍在处理中，不能再接收。");
                     RestoreItem();
@@ -272,6 +299,17 @@ namespace BorderRepair.TwoNight
                     OpenConsole();
                     return true;
                 case ClinicTradeAction.Deliver:
+                    if (State.ThirdNightOpen)
+                    {
+                        var original = station.Inspector.CurrentItem;
+                        if (original == null || original.transform.parent != deliveryAnchor ||
+                            TradeState != ClinicTradeState.ReadyForDelivery) return false;
+                        if (!State.cartridgeQuotePrepared)
+                        {
+                            counter.ShowCartridgeQuote();
+                            return true;
+                        }
+                    }
                     if (!TwoNightRun.DeliverCustomer(State, station.Session.CurrentCase.caseId))
                         return Refuse(station.Session.CurrentCase.itemName + "尚未修好，不能交付。");
                     ShowRoom();
@@ -283,7 +321,8 @@ namespace BorderRepair.TwoNight
                         ItemDelivered?.Invoke(station.Session.CurrentCase.caseId, delivered);
                         if (delivered.transform.parent == deliveryAnchor) Destroy(delivered);
                     }
-                    if (State.phase == TwoNightPhase.Night1Ledger)
+                    if (MidnightCheckoutDue) LastMessage = "24:00  ·  " + CheckoutLabel;
+                    else if (State.phase == TwoNightPhase.Night1Ledger)
                     {
                         if (!counter.DeliveryDialogueActive) counter.DeliveryCompleted();
                     }
@@ -305,15 +344,16 @@ namespace BorderRepair.TwoNight
         /// </summary>
         public string WhyNot(ClinicTradeAction action)
         {
-            if (!Initialized || State == null) return "还在准备。";
+            if (!Initialized || State == null || WaitingForOpening) return "还在准备。";
             if (itemAway) return "请先将手上的工件送回维修台。";
             if (counter.DeliveryDialogueActive) return "正在交件，请稍等。";
-            if (State.phase != TwoNightPhase.Night1Counter) return "没有待接收的下一单。七号是内部工单。";
+            if (MidnightCheckoutDue) return action == ClinicTradeAction.Deliver ? null : CheckoutLabel;
+            if (!State.CustomerCounterOpen) return "没有待接收的下一单。七号是内部工单。";
             switch (action)
             {
                 case ClinicTradeAction.Receive:
                     if (carried != null) return "手上已经拿着" + station.Session.CurrentCase.itemName + "，先放到维修台上。";
-                    return HasPendingCase ? null : "当前物品仍在处理中，不能再接收。";
+                    return HasPendingCase ? null : nextOrderHeld ?? "当前物品仍在处理中，不能再接收。";
                 case ClinicTradeAction.Deliver:
                     return DeliverLampState != PadLamp.Off ? null : (carried != null || HasPendingCase ? "没有修好的物品可以交付。" : station.Session.CurrentCase.itemName + "尚未修好，不能交付。");
                 case ClinicTradeAction.Console:
@@ -323,14 +363,65 @@ namespace BorderRepair.TwoNight
             }
         }
 
-        static string ActionLabel(ClinicTradeAction action) =>
+        string ActionLabel(ClinicTradeAction action) =>
+            MidnightCheckoutDue ? CheckoutLabel :
             action == ClinicTradeAction.Receive ? "接收物品" : action == ClinicTradeAction.Deliver ? "交付物品" : "到维修台维修";
+
+        public string BenchPickupHint { private get; set; }
+        readonly RaycastHit[] pickupHits = new RaycastHit[32];
+
+        public bool AimingAtWorkpiece(Camera boothCamera = null)
+        {
+            if (Time.timeScale <= 0 || FirstOrderInput.TextInputFocused || counter.DialogueVisible ||
+                counter.LedgerVisible || counter.RetryVisible) return false;
+            if (boothCamera != null ? !itemAway || !remoteCloseup : itemAway) return false;
+            var current = station.Inspector.CurrentItem;
+            if (current == null) return false;
+            Camera eye;
+            Vector2 point;
+            float reach;
+            if (ConsoleOpen || boothCamera != null)
+            {
+                eye = boothCamera != null ? boothCamera : station.Inspector.ViewCamera;
+                point = RepairInput.PointerPosition;
+                if (!eye || !eye.isActiveAndEnabled || !eye.pixelRect.Contains(point) || RepairInput.PointerOverUI ||
+                    RepairInput.LeftHeld || RepairInput.RightHeld || RepairInput.MiddleHeld) return false;
+                reach = Vector3.Distance(eye.transform.position, current.transform.position) + 1f;
+            }
+            else
+            {
+                if (!CanAimAtWorkSurface) return false;
+                eye = roomCamera;
+                point = eye.pixelRect.center;
+                reach = WalkingReach;
+            }
+            var ray = eye.ScreenPointToRay(point);
+            var hits = pickupHits;
+            int count = Physics.RaycastNonAlloc(ray, hits, reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+            if (count == hits.Length)
+            {
+                hits = Physics.RaycastAll(ray, reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+                count = hits.Length;
+            }
+            float nearest = float.PositiveInfinity;
+            bool aimed = false;
+            for (int i = 0; i < count; i++)
+            {
+                var hit = hits[i];
+                if (hit.distance >= nearest || hit.collider is CharacterController || hit.collider.GetComponent<FirstPersonBlocker>()) continue;
+                bool onItem = hit.transform.IsChildOf(current.transform);
+                if (!onItem && hit.collider.isTrigger) continue;
+                nearest = hit.distance;
+                aimed = onItem;
+            }
+            return aimed;
+        }
 
         public bool BeginWorkSurfaceTransfer(GameObject item)
         {
-            if (itemAway || !ConsoleOpen || item == null || station.Inspector.CurrentItem != item ||
+            if (itemAway || (!ConsoleOpen && !CanAimAtWorkSurface) || item == null || station.Inspector.CurrentItem != item ||
                 !stageOnBench || WalkingEye == null || !flow.Rig.FirstPersonEnabled) return false;
-            ShowRoom();
+            if (ConsoleOpen) ShowRoom();
             itemAway = true;
             RefreshStatus();
             return true;
@@ -340,6 +431,12 @@ namespace BorderRepair.TwoNight
         {
             if (!itemAway) return;
             remoteCloseup = active;
+            if (aimHintBox != null)
+            {
+                // Leave the painted surface clear. Walking prompts stay beside the crosshair.
+                var rect = (RectTransform)aimHintBox.transform;
+                rect.anchorMin = rect.anchorMax = new Vector2(.5f, active ? .18f : .5f);
+            }
             roomCamera.enabled = !active;
             flow.Rig.enabled = !active;
         }
@@ -363,7 +460,7 @@ namespace BorderRepair.TwoNight
 
         void EnterConsole(bool resetItem)
         {
-            if (itemAway || !Initialized || State == null || State.phase != TwoNightPhase.Night1Counter || TradeState != ClinicTradeState.InRepair || carried != null) return;
+            if (itemAway || !Initialized || State == null || !State.CustomerCounterOpen || TradeState != ClinicTradeState.InRepair || carried != null) return;
             if (resetItem) RestoreItem();
             ConsoleOpen = true;
             for (int i = 0; i < inspectionLights.Length; i++) { inspectionLights[i].intensity = inspectionLightIntensity[i]; inspectionLights[i].enabled = true; }
@@ -466,7 +563,7 @@ namespace BorderRepair.TwoNight
 
         void LateUpdate()
         {
-            if (lampBlock != null) { DriveLamp(receiveLamp, ReceiveLampState); DriveLamp(deliverLamp, DeliverLampState); }
+            if (lampBlock != null) { DriveLamp(receiveLamp, ReceiveLampState); DriveLamp(deliverLamp, MidnightCheckoutDue ? PadLamp.Blink : DeliverLampState); }
             // 台上的物件转到任何角度，最低点都贴着台面（不穿进桌子，也不悬空）。本组件执行顺序靠前，检视台随后按新的锚点放镜头。
             if (!stageOnBench || carried != null || station == null) return;
             var item = station.Inspector.CurrentItem;
@@ -484,9 +581,9 @@ namespace BorderRepair.TwoNight
 
         public enum PadLamp { Off, On, Blink }
         /// <summary>收件台：有物件等着接收 = 亮；交件台：修好 / 待退回的物件等着交出 = 闪；其余熄灭。</summary>
-        public PadLamp ReceiveLampState => State != null && State.phase == TwoNightPhase.Night1Counter && HasPendingCase && carried == null &&
+        public PadLamp ReceiveLampState => State != null && State.CustomerCounterOpen && HasPendingCase && carried == null &&
             counter?.DeliveryDialogueActive != true ? PadLamp.On : PadLamp.Off;
-        public PadLamp DeliverLampState => State != null && State.phase == TwoNightPhase.Night1Counter &&
+        public PadLamp DeliverLampState => State != null && State.CustomerCounterOpen &&
             (TradeState == ClinicTradeState.ReadyForDelivery || TradeState == ClinicTradeState.ReadyForReturn) ? PadLamp.Blink : PadLamp.Off;
 
         void DriveLamp(Renderer lamp, PadLamp state)
@@ -539,7 +636,19 @@ namespace BorderRepair.TwoNight
 
         void CreatePendingPreview()
         {
-            if (!HasPendingCase) return;
+            if (HasPendingCase) BuildPendingPreview();
+        }
+
+        /// <summary>The next order's parcel while the order is still held, seated on the receiving pad: whoever brings it carries it in from here.</summary>
+        public GameObject BringNextOrder()
+        {
+            if (!Initialized || !NextOrderDue || State.ActiveTrade == null) return null;
+            if (pendingPreview == null) BuildPendingPreview();
+            return pendingPreview;
+        }
+
+        void BuildPendingPreview()
+        {
             var next = station.Session.Shift.cases[station.Session.CaseIndex + 1];
             if (next.itemPrefab == null) return;
             pendingPreview = Instantiate(next.itemPrefab, receiveAnchor);
@@ -586,7 +695,12 @@ namespace BorderRepair.TwoNight
         void UpdateAimHint()
         {
             if (crosshair == null) return;
-            bool aiming = Initialized && State != null && State.phase == TwoNightPhase.Night1Counter && RoomWalking &&
+            if (BenchPickupHint != null && Time.timeScale > 0 && (ConsoleOpen || CanAimAtWorkSurface))
+            {
+                ShowAimHint(BenchPickupHint, true);
+                return;
+            }
+            bool aiming = Initialized && State != null && (State.CustomerCounterOpen || MidnightCheckoutDue) && RoomWalking &&
                 flow.Rig.Walker != null && flow.Rig.Walker.Aiming && !counter.LedgerVisible && !counter.RetryVisible && !counter.DialogueVisible;
             if (!aiming) { ShowAimHint(null, false); return; }
             if (Time.unscaledTime < nextAimProbe) return;
@@ -638,7 +752,7 @@ namespace BorderRepair.TwoNight
                 crosshair.SetActive(RoomWalking && flow.Rig.Walker.Aiming);
             if (itemAway) return;
             UpdateAimHint();
-            if (!Initialized || State == null || ConsoleOpen || State.phase != TwoNightPhase.Night1Counter ||
+            if (!Initialized || State == null || ConsoleOpen || (!State.CustomerCounterOpen && !MidnightCheckoutDue) ||
                 counter.LedgerVisible || counter.RetryVisible || counter.DialogueVisible || !RepairInput.LeftPressed) return;
             var walker = flow.Rig.Walker;
             bool walking = flow.Rig.Walking;
@@ -672,11 +786,11 @@ namespace BorderRepair.TwoNight
         void RefreshStatus()
         {
             if (status == null) return;
-            string task = carried != null ? "手上：" + station.Session.CurrentCase.itemName + " → 放到维修台上" :
+            string task = MidnightCheckoutDue ? CheckoutLabel : carried != null ? "手上：" + station.Session.CurrentCase.itemName + " → 放到维修台上" :
                 HasPendingCase ? "下一件送修物待接收" :
                 TradeState == ClinicTradeState.InRepair ? "当前物品维修中" :
                 TradeState == ClinicTradeState.ReadyForReturn ? "当前物品待无偿退回（不记维修收入）" :
-                TradeState == ClinicTradeState.ReadyForDelivery ? "当前物品待交付（尚未入账）" : "没有待接收的下一单";
+                TradeState == ClinicTradeState.ReadyForDelivery ? "当前物品待交付（尚未入账）" : nextOrderHeld ?? "没有待接收的下一单";
             status.text = $"第 {State.night} 晚　现金 {TwoNightUi.Money(State.Cash)}\n{task}\n{LastMessage}";
             status.transform.parent.gameObject.SetActive(!ConsoleOpen && !itemAway);
             consoleButton.gameObject.SetActive(!ConsoleOpen && !itemAway && TradeState == ClinicTradeState.InRepair && carried == null);
@@ -701,7 +815,7 @@ namespace BorderRepair.TwoNight
             hintRect.anchorMin = hintRect.anchorMax = new Vector2(.5f, .5f); hintRect.pivot = new Vector2(.5f, 1f);
             hintRect.anchoredPosition = new Vector2(0, -22); hintRect.sizeDelta = new Vector2(240, 28);
             var hintBack = aimHintBox.GetComponent<Image>(); hintBack.raycastTarget = false; hintBack.color = new Color(0, 0, 0, .62f);
-            var hintLabel = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            var hintLabel = new GameObject("Text", typeof(RectTransform), typeof(global::BorderRepair.LocalizedText));
             hintLabel.transform.SetParent(aimHintBox.transform, false);
             var labelRect = (RectTransform)hintLabel.transform;
             labelRect.anchorMin = Vector2.zero; labelRect.anchorMax = Vector2.one; labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
@@ -722,7 +836,7 @@ namespace BorderRepair.TwoNight
                 var menuGroup = menuButton.gameObject.AddComponent<CanvasGroup>();
                 menuGroup.alpha = 0; menuGroup.blocksRaycasts = false; menuGroup.interactable = false;
             }
-            tradeUi.SetActive(State.phase == TwoNightPhase.Night1Counter || State.phase == TwoNightPhase.Night1Ledger);
+            tradeUi.SetActive(UsesCounter);
         }
     }
 }

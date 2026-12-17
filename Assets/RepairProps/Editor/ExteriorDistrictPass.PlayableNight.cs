@@ -98,7 +98,7 @@ namespace BorderRepair.RepairProps.EditorTools
                 var grille = Worn("Night - heater grille, chrome", Hex("#8E8F8A"), .6f, .9f);
                 var tube = Lit("Night - heater tube, glowing", new Color(.5f, .2f, .1f), .5f, 0, null, new Color(1f, .42f, .16f) * 2.6f);
                 var rot = Quaternion.LookRotation(new Vector3(.75f, 0, .66f).normalized);   // turned toward where the clerk stands
-                var at = new Vector3(m.min.x - .05f, m.min.y, m.min.z - .02f);
+                var at = new Vector3(m.min.x + .45f, m.min.y, m.min.z - .34f);
                 Vector3 P(float x, float y, float z) => at + rot * new Vector3(x, y, z);
                 BBox("Heater body", g, P(0, .2f, 0), new Vector3(.3f, .36f, .14f), body, rot);
                 Box("Heater feet", g, P(0, .012f, 0), new Vector3(.34f, .024f, .2f), body, rot);

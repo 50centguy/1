@@ -47,6 +47,8 @@ namespace BorderRepair.TwoNight
         public void OfferBerthClinic(UnityEngine.Events.UnityAction enter)
         {
             startBerth = enter;
+            NewButton.transform.parent.Find("Title").GetComponent<Text>().text = "港口修理店";
+            NewButton.transform.parent.Find("Sub").GetComponent<Text>().text = "泊位 04 · 地下维修诊所";
             TwoNightUi.Button(NewButton.transform.parent, "EnterBerthClinic", "进入 B1 诊所（第一晚）",
                 font, new Vector2(40, -434), new Vector2(300, 42), () =>
                 {
@@ -68,7 +70,7 @@ namespace BorderRepair.TwoNight
         {
             var args = Environment.GetCommandLineArgs();
             int i = Array.IndexOf(args, "-twoNightSaveDir");
-            if (i >= 0 && i + 1 < args.Length) TwoNightSave.OverrideDirectory = args[i + 1];
+            if (string.IsNullOrEmpty(TwoNightSave.OverrideDirectory) && i >= 0 && i + 1 < args.Length) TwoNightSave.OverrideDirectory = args[i + 1];
         }
 
         void Awake()
@@ -91,6 +93,12 @@ namespace BorderRepair.TwoNight
                 case SaveStatus.None: status.text = "没有存档。从第一晚开始。"; break;
                 case SaveStatus.Ok:
                     var s = LastRead.state;
+                    if (s.phase == TwoNightPhase.Night2Ended || s.phase == TwoNightPhase.Night3Ended)
+                    {
+                        string heading = s.phase == TwoNightPhase.Night2Ended ? "第二晚已打烊，继续第三晚。" : "第三晚已结账，查看账本。";
+                        status.text = heading + "\n" + LocalTime(s.savedAtUtc) + "　" + TwoNightUi.Money(s.Cash);
+                        break;
+                    }
                     status.text = $"存档：第一晚已结束（{LocalTime(s.savedAtUtc)}）。现金 {TwoNightUi.Money(s.Cash)}，七号内部工单 {s.unit07WorkOrderId} 待修。";
                     break;
                 default:
@@ -116,8 +124,16 @@ namespace BorderRepair.TwoNight
             if (r.status != SaveStatus.Ok) { Refresh(); return; }
             // A legacy checkpoint can resume in the shared room after its completed delivery.
             if (unifiedClinic) { r.state.unifiedClinic = true; r.state.communicatorTrade = ClinicTradeState.Delivered; }
-            TwoNightRun.Set(r.state);
-            if (!TwoNightRun.BeginNight2(r.state)) { status.text = "存档阶段不对，不能继续。"; return; }
+            var state = r.state;
+            bool ready = state.phase switch
+            {
+                TwoNightPhase.Night1Ended => TwoNightRun.BeginNight2(state),
+                TwoNightPhase.Night2Ended => TwoNightRun.BeginNight3(state),
+                TwoNightPhase.Night3Ended => state.threeNightStory,
+                _ => false
+            };
+            if (!ready) { status.text = "存档阶段不对，不能继续。"; return; }
+            TwoNightRun.Set(state);
             if (r.state.unifiedClinic && LoadClinicVariant?.Invoke(true) == true) return;
             SceneManager.LoadScene(unifiedClinic || r.state.unifiedClinic ? TwoNightScenes.Clinic : TwoNightScenes.Robot);
         }

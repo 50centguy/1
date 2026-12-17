@@ -122,6 +122,118 @@ namespace BorderRepair.RepairProps.UI.Tests
             if (Directory.Exists(save)) Directory.Delete(save, true);
         }
 
+        [UnityTest, Timeout(120000)]
+        public IEnumerator PaidInhalerAndFirstScrew()
+        {
+            var table = SurgeryTableV2Runtime.Current;
+            var patient = SurgeryPatientRuntime.Current;
+            Assert.That(patient.BeginAtDoor(), Is.True);
+            yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.AtDoor, "Morita at door");
+            Assert.That(patient.Invite(), Is.True);
+            yield return Until(() => patient.Patient.GetComponentsInChildren<SurgeryTableControl>(true)
+                .Any(c => c.Kind == SurgeryControlKind.Inhaler), "flat chair and inhaler available");
+            var straps = table.Controls.Where(c => c.Kind == SurgeryControlKind.Strap).ToArray();
+            var state = TwoNightRun.Current;
+            int cashBefore = state.Cash;
+            var controls = patient.Patient.GetComponentsInChildren<SurgeryTableControl>(true);
+            var canister = controls.Single(c => c.Kind == SurgeryControlKind.Inhaler);
+            var offer = controls.Single(c => c.Kind == SurgeryControlKind.OfferInhaler);
+            Assert.That(canister.Hint, Does.Contain(TwoNightRun.MoritaInhalerPrice.ToString()));
+            var walker = Berth04Playable.Current.Join.Walker;
+            var station = canister.transform.position + patient.SideDir * .72f - table.HeadDir * .16f;
+            walker.PlaceAt(new Vector3(station.x, table.Floor.y + .05f, station.z), 0);
+            IEnumerator ClickAt(SurgeryTableControl control)
+            {
+                walker.LookAt(control.transform.position);
+                yield return null; yield return null;
+                Assert.That(table.Aimed, Is.SameAs(control), control.name + " reachable from bedside");
+                InputSystem.QueueStateEvent(mouse, new MouseState().WithButton(MouseButton.Left,true));
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState());
+                yield return null;
+            }
+            yield return ClickAt(canister);
+            Assert.That(state.Cash, Is.EqualTo(cashBefore), "picking up previews the fee");
+            Assert.That(offer.gameObject.activeInHierarchy, Is.True);
+            yield return ClickAt(offer);
+            table.Activate(offer);
+            table.Activate(straps[0]);
+            Assert.That(state.Cash, Is.EqualTo(cashBefore + TwoNightRun.MoritaInhalerPrice));
+            Assert.That(state.transactions.Count(t => t.id == TwoNightRun.MoritaInhalerReceipt), Is.EqualTo(1));
+            Assert.That(closeup.Open(), Is.False, "finish the inhalation before linking");
+            yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.Secured, "inhalation completed");
+            Assert.That(patient.UsedInhaler && table.StrapsClosed == 0, Is.True);
+            Assert.That(closeup.Open(), Is.True);
+            if (op.Get("lamp") == 0) closeup.ToggleLamp();
+            Assert.That(op.Run("scan"), Is.True);
+            yield return Until(() => op.Did("scan"), "diagnosis");
+            if (!table.TrayOut) closeup.ToggleTray();
+            closeup.SelectTool("Drill");
+            yield return Until(() => closeup.ArmReady, "drill in reach");
+            if (nativeMouseEnabled) InputSystem.DisableDevice(priorMouse);
+            mouse.MakeCurrent();
+            injectPointer = true;
+            InputSystem.onBeforeUpdate += SendPointer;
+            Time.captureFramerate = 15;
+            var face = patient.Patient.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r => r.name == "Morita_Head");
+            var screw = op.Find("swap.screw1");
+            yield return CheckLoadAndRelease(face, screw, true);
+            MouseAt(closeup.View.WorldToScreenPoint(op.TargetPoint(screw.target)), true);
+            yield return Until(() => op.Did(screw.id), "first screw can be resumed");
+            MouseAt(desiredPointer, false);
+            yield return null;
+        }
+
+        IEnumerator CheckLoadAndRelease(SkinnedMeshRenderer face, SurgeryProcedureRuntime.Command screw, bool paid)
+        {
+            int brace = face.sharedMesh.GetBlendShapeIndex("Brace");
+            int breath = face.sharedMesh.GetBlendShapeIndex("Exhale");
+            Assert.That(brace, Is.GreaterThanOrEqualTo(0));
+            Assert.That(breath, Is.GreaterThanOrEqualTo(0));
+            Vector2 aim = closeup.View.WorldToScreenPoint(op.TargetPoint(screw.target));
+            MouseAt(aim, false);
+            yield return null;
+            var patient = SurgeryPatientRuntime.Current;
+            var knee = patient.BoneTransform(SurgeryPatientRuntime.Bone.LeftLowerLeg);
+            var hand = patient.BoneTransform(SurgeryPatientRuntime.Bone.LeftHand);
+            var upper = patient.BoneTransform(SurgeryPatientRuntime.Bone.RightUpperArm);
+            var otherKnee = patient.BoneTransform(SurgeryPatientRuntime.Bone.RightLowerLeg);
+            var forearm = patient.BoneTransform(SurgeryPatientRuntime.Bone.RightLowerArm);
+            var workingArmBefore = forearm.rotation;
+            var elbowBefore = forearm.position;
+            var otherKneeBefore = otherKnee.localRotation;
+            var upperBefore = upper.rotation;
+            var kneeBefore = knee.localRotation;
+            var handBefore = hand.rotation;
+            var shoulderBefore = upper.position;
+            MouseAt(aim, true);
+            for (int i=0; i<7; i++) yield return null;
+            Assert.That(op.Manual && op.Progress > 0, Is.True);
+            float kneeLoad = Quaternion.Angle(kneeBefore,knee.localRotation);
+            Assert.That(kneeLoad, Is.GreaterThan(paid ? .3f : 1.5f));
+            Assert.That(Quaternion.Angle(handBefore,hand.rotation), Is.GreaterThan(1f));
+            Assert.That(Quaternion.Angle(otherKneeBefore,otherKnee.localRotation), Is.GreaterThan(paid ? .18f : 1f));
+            Assert.That(Quaternion.Angle(upperBefore,upper.rotation), Is.GreaterThan(paid ? .5f : 3f));
+            Assert.That(Vector3.Distance(shoulderBefore,upper.position), Is.LessThan(.001f));
+            Assert.That(Vector3.Distance(elbowBefore,forearm.position), Is.LessThan(.001f));
+            Assert.That(Quaternion.Angle(workingArmBefore,forearm.rotation), Is.LessThan(.1f));
+            float loaded = face.GetBlendShapeWeight(brace);
+            Assert.That(loaded, paid ? Is.InRange(8f,22f) : Is.InRange(65f,100f));
+            float heldBreath = face.GetBlendShapeWeight(breath);
+            string sharedFrame = Environment.GetEnvironmentVariable("MORITA_BEDSIDE_SHARED_FRAME");
+            if (paid && !string.IsNullOrWhiteSpace(sharedFrame))
+            {
+                Assert.That(global::BorderRepair.GameLocalization.Language, Is.EqualTo(global::BorderRepair.GameLanguage.Japanese));
+                yield return gameView.Capture(sharedFrame);
+            }
+            MouseAt(aim,false);
+            for (int i=0; i<5; i++) yield return null;
+            Assert.That(op.Manual || op.Did(screw.id), Is.False);
+            Assert.That(Quaternion.Angle(kneeBefore,knee.localRotation), Is.LessThan(kneeLoad));
+            Assert.That(face.GetBlendShapeWeight(brace), Is.LessThan(loaded));
+            Assert.That(face.GetBlendShapeWeight(breath), Is.GreaterThan(heldBreath+8));
+        }
+
         [UnityTest, Timeout(600000)]
         public IEnumerator BedsideLightingScanHudAndReplacementRetest()
         {
@@ -134,11 +246,13 @@ namespace BorderRepair.RepairProps.UI.Tests
             var calls = ClinicCallRuntime.Current;
             Assert.That(op.B1Calibration, Is.True);
             Assert.That(SceneManager.GetSceneByPath(Berth04Playable.DistrictScene).isLoaded, Is.True);
-            if (!table.ChairPose) table.Activate(table.Controls.First(c => c.Kind == SurgeryControlKind.Pendant));
+            Assert.That(table.FittedChair, Is.Not.Null, "Production B1 uses the fitted reclining chair");
+            Assert.That(table.StrapsClosed, Is.Zero, "Empty chair starts unbuckled");
+            Assert.That(table.ChairPose, Is.True);
             walker.PlaceAt(new Vector3(2.8f, .05f, -.28f), 35, 12);
             yield return Shot("01-bay");
             Assert.That(patient.Begin(), Is.True);
-            yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.WaitClear, "Morita at bedside");
+            yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.TurnAround, "Morita at bedside");
             var hips=patient.BoneTransform(SurgeryPatientRuntime.Bone.Hips);
             var chestAim=patient.BoneTransform(SurgeryPatientRuntime.Bone.Chest).position;
             bool framed=false;
@@ -174,19 +288,63 @@ namespace BorderRepair.RepairProps.UI.Tests
             Assert.That(originalSkin.sharedMesh.vertexCount,Is.EqualTo(native.vertexCount));
             Assert.That(originalSkin.sharedMesh.bindposes,Is.EqualTo(native.bindposes));
             var straps = table.Controls.Where(c => c.Kind == SurgeryControlKind.Strap).ToList();
-            Assert.That(straps.Count, Is.EqualTo(3));
-            foreach (var strap in straps) table.Activate(strap);
+            Assert.That(straps.Count, Is.EqualTo(1), "One bedside chest buckle");
+            table.Activate(straps[0]);
+            Assert.That(table.StrapsClosed, Is.Zero, "Cannot fasten before the patient lies flat");
             yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.LieBack, "Morita lowering onto table");
             var joint=patient.BoneTransform(SurgeryPatientRuntime.Bone.RightUpperArm);
             var station=joint.position-table.Right*.64f-table.HeadDir*.25f;
             walker.PlaceAt(new Vector3(station.x,table.Floor.y+.05f,station.z),0);
-            yield return new WaitForSeconds(.72f);
+            yield return new WaitForSeconds(1.7f);
             walker.LookAt(joint.position);
             yield return Shot("01b-lying-transition");
             yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.AwaitStraps, "Morita on table");
-            foreach (var strap in straps) table.Activate(strap);
+            Assert.That(table.PoseAmount, Is.LessThan(.001f));
+            Assert.That(table.StrapsClosed, Is.Zero);
+            var chairCentre = table.FittedChair.HipPosition(0);
+            var chairSide = chairCentre - table.Right * 1.40f - table.HeadDir * .36f;
+            walker.PlaceAt(new Vector3(chairSide.x, table.Floor.y + .05f, chairSide.z), 0);
+            walker.LookAt(chairCentre);
+            yield return Shot("01c-flat-before-straps");
+            // Check whether each real loose end can be picked from bedside eye height, on either side.
+            // Keep a separate receipt so a poorly placed buckle does not mask downstream surgery findings.
+            var reachReport = new System.Text.StringBuilder();
+            var state = TwoNightRun.Current;
+            int cashBefore = state.Cash;
+            foreach (var strap in straps)
+            {
+                bool aimed = false;
+                var clasp = strap.GetComponentsInChildren<MeshFilter>()
+                    .First(m => m.sharedMesh.name.Contains("Ochre oxide"));
+                var vertices = clasp.sharedMesh.vertices;
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    var outward = table.Right * side;
+                    var points = vertices.Select(v => clasp.transform.TransformPoint(v))
+                        .OrderByDescending(p => Vector3.Dot(p, outward)).Take(vertices.Length / 2).ToArray();
+                    var aim = points.Aggregate(Vector3.zero, (sum, p) => sum + p) / points.Length;
+                    foreach (float along in new[] { -.30f, .30f, 0 })
+                    {
+                        var stand = chairCentre + outward * .85f + table.HeadDir *
+                            (Vector3.Dot(aim - chairCentre, table.HeadDir) + along);
+                        walker.PlaceAt(new Vector3(stand.x, table.Floor.y + .05f, stand.z), 0);
+                        walker.LookAt(aim);
+                        yield return null; yield return null;
+                        if (table.Aimed != strap) continue;
+                        aimed = true;
+                        break;
+                    }
+                    if (aimed) break;
+                }
+                reachReport.AppendLine(strap.Label + " aim=" + aimed);
+                table.Activate(strap);
+            }
+            File.WriteAllText(Path.Combine(shots, "strap-aim.txt"), reachReport.ToString());
             yield return Until(() => patient.PhaseNow == SurgeryPatientRuntime.Phase.Secured, "Morita secured");
 
+            Assert.That(patient.UsedInhaler, Is.False);
+            Assert.That(table.StrapsClosed, Is.EqualTo(1));
+            Assert.That(state.Cash, Is.EqualTo(cashBefore));
             var head = patient.BoneTransform(SurgeryPatientRuntime.Bone.Head);
             var paintedHead = patient.Patient.GetComponentsInChildren<SkinnedMeshRenderer>()
                 .SingleOrDefault(r => r.name == "Morita_Head" && r.enabled && !r.forceRenderingOff && r.sharedMesh != null);
@@ -376,12 +534,37 @@ namespace BorderRepair.RepairProps.UI.Tests
                 var p=Aim();
                 Assert.That(p.x,Is.InRange(20f,Screen.width-20f),id);
                 Assert.That(p.y,Is.InRange(20f,Screen.height-20f),id);
+                if (i == 0)
+                {
+                    yield return CheckLoadAndRelease(paintedHead, command, false);
+                    p = Aim();
+                }
                 if(i==5)
                 {
                     MouseAt(p,true);yield return Tick();yield return Tick();
                     MouseAt(p,false);yield return Tick();yield return Tick();
                     Assert.That(op.Did(id),Is.False,"early release cannot unlock");
                     Assert.That(op.Why(op.Find("swap.remove")),Is.Not.Null);
+                }
+                if (i == 6 || i == 8)
+                {
+                    // Keep the real input still for longer than the entire command.
+                    var start = Aim();
+                    MouseAt(start, true);
+                    for (int j = 0; j < 50; j++) yield return Tick();
+                    Assert.That(op.Manual && !op.Did(id), Is.True, id + " waits for a nudge");
+                    float contact = op.Progress;
+                    Vector2 direction = i == 6 ? Vector2.up : Vector2.right;
+                    float travel = Mathf.Clamp(closeup.View.pixelHeight * .035f, 12f, 42f);
+                    MouseAt(start - direction * travel, true);
+                    yield return Tick(); yield return Tick();
+                    Assert.That(op.Progress, Is.EqualTo(contact), id + " resists wrong direction");
+                    MouseAt(start + direction * travel * .5f, true);
+                    yield return Tick(); yield return Tick();
+                    Assert.That(op.Progress, Is.GreaterThan(contact), id + " follows a partial drag");
+                    MouseAt(start + direction * (travel + 1f), true);
+                    for (int j = 0; j < 40 && !op.Did(id); j++) yield return Tick();
+                    Assert.That(op.Did(id), Is.True, id + " completes on one held drag");
                 }
                 MouseAt(Aim(),true);
                 for(int j=0;j<240 && !op.Did(id);j++)

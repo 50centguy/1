@@ -81,7 +81,7 @@ namespace BorderRepair.RepairProps
             rect.offsetMin=new Vector2(11,-40);rect.offsetMax=new Vector2(-11,-12);
             var bar=strip.GetComponent<Image>();
             bar.color=new Color(.15f,.72f,.34f);bar.raycastTarget=false;
-            var title=new GameObject("Terminal identifier",typeof(RectTransform),typeof(Text));
+            var title=new GameObject("Terminal identifier",typeof(RectTransform),typeof(global::BorderRepair.LocalizedText));
             var t=(RectTransform)title.transform;t.SetParent(rect,false);
             t.anchorMin=Vector2.zero;t.anchorMax=Vector2.one;t.offsetMin=new Vector2(6,0);t.offsetMax=Vector2.zero;
             var label=title.GetComponent<Text>();

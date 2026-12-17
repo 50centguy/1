@@ -61,7 +61,7 @@ namespace BorderRepair.RepairProps
             }
         }
         public bool CanOpen => Clinic != null && Clinic.Initialized && State?.supplies != null &&
-            State.phase == TwoNightPhase.Night1Counter && !Clinic.Carrying && !Clinic.Counter.DialogueVisible &&
+            State.CustomerCounterOpen && !Clinic.Carrying && !Clinic.Counter.DialogueVisible &&
             !Clinic.Counter.LedgerVisible && !Clinic.Counter.RetryVisible && !Clinic.Station.InputLocked &&
             Clinic.Station.CanClaimBench(this);
         public bool Open()
@@ -112,7 +112,7 @@ namespace BorderRepair.RepairProps
         }
         void Update()
         {
-            if (IsOpen && (State == null || State.phase != TwoNightPhase.Night1Counter || Clinic.Carrying)) Close();
+            if (IsOpen && (State == null || !State.CustomerCounterOpen || Clinic.Carrying)) Close();
         }
         void OnDisable() => Close();
         void OnDestroy()

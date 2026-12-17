@@ -32,7 +32,8 @@ namespace BorderRepair.RepairProps
         Vector2 lastMouse;
 
         /// <summary>True while the page is up and not yet started: the game's own hotkeys stay off behind it.</summary>
-        public static bool Blocking { get; private set; }
+        static bool titleBlocking;
+        public static bool Blocking => titleBlocking || Berth04Opening.Active;
 
         public int SelectedIndex { get; private set; }
 
@@ -42,7 +43,7 @@ namespace BorderRepair.RepairProps
         // RetroPS2Runtime sits in an assembly this one references, so it cannot read Blocking itself: it is told.
         static void SetBlocking(bool value)
         {
-            Blocking = value;
+            titleBlocking = value;
             BorderRepair.Art.UnifiedClinic.PS2.RetroPS2Runtime.ToggleKeyBlocked = value;
         }
 

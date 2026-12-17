@@ -446,7 +446,7 @@ namespace BorderRepair.RepairProps
             var rect = (RectTransform)box.transform;
             rect.anchorMin = rect.anchorMax = anchor; rect.pivot = pivot; rect.anchoredPosition = pos; rect.sizeDelta = new Vector2(240, 28);
             var back = box.GetComponent<Image>(); back.raycastTarget = false; back.color = new Color(0, 0, 0, .62f);
-            var label = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            var label = new GameObject("Text", typeof(RectTransform), typeof(global::BorderRepair.LocalizedText));
             label.transform.SetParent(box.transform, false);
             var lr = (RectTransform)label.transform;
             lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one; lr.offsetMin = lr.offsetMax = Vector2.zero;

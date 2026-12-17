@@ -42,6 +42,31 @@ namespace BorderRepair.RepairProps
         public Vector3 InstalledLocalPosition(string objectName) => positions[objectName];
         public Quaternion InstalledLocalRotation(string objectName) => rotations[objectName];
         public bool IsAssembled => initialized && Matches(definition.assembled);
+
+        // A finished retest may travel to the paint booth. Ordinary power cycles still reset readings.
+        public bool CanIsolateForPaint => IsAssembled && !Completed && Session != null &&
+            Session.Stage == RepairStage.Inspect && Session.CurrentCase == definition.repairCase &&
+            RepairAttempted && RetainedPartsIntact() && RepairPropWorkflowStatus.AllTestsPassed(this);
+
+        internal bool IsolatingForPaint { get; private set; }
+
+        public bool TryIsolateForPaint()
+        {
+            if (executing || IsolatingForPaint || !CanIsolateForPaint) return false;
+            IsolatingForPaint = true;
+            try
+            {
+                return (GetState("power") == 0 || Run("power.off")) &&
+                       (GetState("fixture") == 0 || Run("fixture.disconnect"));
+            }
+            finally { IsolatingForPaint = false; }
+
+            bool Run(string id)
+            {
+                var command = definition.FindCommand(id);
+                return command != null && TryExecute(id, command.target, command.tool);
+            }
+        }
         public void Configure(RepairPropFlowDefinition value) { definition = value; }
 
         // Which of the pool's faults this order carries. 0 rolls one at random; tests pin a fault (1-based).
@@ -292,7 +317,7 @@ namespace BorderRepair.RepairProps
                 if (CommandPolicy != null && !CommandPolicy.BeforeExecute(this, c, out var blocked))
                 { Say(blocked, FeedbackKind.Warning); return false; }
                 if (c.kind == PropCommandKind.Complete) return Complete();
-                if (c.invalidatesTests) ClearTestPasses();
+                if (c.invalidatesTests && !(IsolatingForPaint && c.id == "power.off")) ClearTestPasses();
                 foreach (var e in c.effects) state[e.key] = e.value;
                 history.Add(c.id);
                 if (c.kind == PropCommandKind.Test) RunTest(definition.FindTest(c.testId));

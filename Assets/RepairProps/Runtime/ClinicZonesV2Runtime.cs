@@ -165,7 +165,7 @@ namespace BorderRepair.RepairProps
             textObject.transform.SetParent(rect, false);
             var textRect = (RectTransform)textObject.transform;
             textRect.anchorMin = Vector2.zero; textRect.anchorMax = Vector2.one; textRect.offsetMin = new Vector2(16, 12); textRect.offsetMax = new Vector2(-16, -12);
-            terminal = textObject.AddComponent<Text>();
+            terminal = textObject.AddComponent<global::BorderRepair.LocalizedText>();
             terminal.font = RepairPropCyberStyle.UiFontOr(UIFontProvider.GetCjkFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf")));
             terminal.fontSize = 26; terminal.lineSpacing = 1f; terminal.color = new Color(1f, .68f, .22f); terminal.alignment = TextAnchor.UpperLeft;
             terminal.horizontalOverflow = HorizontalWrapMode.Wrap; terminal.verticalOverflow = VerticalWrapMode.Truncate; terminal.raycastTarget = false;

@@ -304,6 +304,13 @@ namespace BorderRepair.RepairProps
             return Room.Contains(eye) ? 0 : 1;
         }
 
+        float indoorPower = 1f;
+        public void SetInteriorPower(bool on)
+        {
+            indoorPower = on ? 1f : .075f;
+            Apply(OutdoorBlend, true);
+        }
+
         void Apply(float t, bool force)
         {
             OutdoorBlend = t;
@@ -311,9 +318,9 @@ namespace BorderRepair.RepairProps
             lastBlend = t;
             if (outdoor != null)
             {
-                RenderSettings.ambientSkyColor = Color.Lerp(indoorSky, outdoor.ambientSky, t);
-                RenderSettings.ambientEquatorColor = Color.Lerp(indoorEquator, outdoor.ambientEquator, t);
-                RenderSettings.ambientGroundColor = Color.Lerp(indoorGround, outdoor.ambientGround, t);
+                RenderSettings.ambientSkyColor = Color.Lerp(indoorSky * indoorPower, outdoor.ambientSky, t);
+                RenderSettings.ambientEquatorColor = Color.Lerp(indoorEquator * indoorPower, outdoor.ambientEquator, t);
+                RenderSettings.ambientGroundColor = Color.Lerp(indoorGround * indoorPower, outdoor.ambientGround, t);
                 // Indoors the clinic had no fog; keep a trace so the stairwell seen through the door still reads hazy.
                 RenderSettings.fogDensity = outdoor.fogDensity * Mathf.Lerp(.35f, 1f, t);
                 if (outdoor.sun != null)
@@ -324,7 +331,7 @@ namespace BorderRepair.RepairProps
             }
             if (roomFill != null)
             {
-                roomFill.intensity = roomFillIntensity * (1 - t);
+                roomFill.intensity = roomFillIntensity * indoorPower * (1 - t);
                 roomFill.enabled = t < .99f;
             }
             RenderSettings.sun = t >= .5f && outdoor != null && outdoor.sun != null ? outdoor.sun : roomFill;

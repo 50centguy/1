@@ -778,7 +778,7 @@ namespace BorderRepair.RepairProps
             var rect = (RectTransform)strip.transform;
             rect.anchorMin = rect.anchorMax = new Vector2(.5f, 0); rect.pivot = new Vector2(.5f, 0); rect.anchoredPosition = new Vector2(0, 104); rect.sizeDelta = new Vector2(300, 30);
             var back = strip.GetComponent<Image>(); back.raycastTarget = false; back.color = new Color(.045f, .078f, .077f, .82f);
-            var label = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            var label = new GameObject("Text", typeof(RectTransform), typeof(global::BorderRepair.LocalizedText));
             label.transform.SetParent(strip.transform, false);
             var lr = (RectTransform)label.transform;
             lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one; lr.offsetMin = lr.offsetMax = Vector2.zero;

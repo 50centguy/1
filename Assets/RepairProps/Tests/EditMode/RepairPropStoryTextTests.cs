@@ -34,10 +34,11 @@ namespace BorderRepair.RepairProps.Tests
             StringAssert.Contains("属主标记", RepairPropStories.TestNote(RepairPropKind.Cartridge, "read", false));
         }
 
-        [Test]
+        [Test, Category("BerthStory")]
         public void Calls_AllPresent_WithCallerAndLines()
         {
-            string[] ids = { "rent-n1", "dealer-intro", "patrol-receiver", "care-omamori", "dealer-cartridge", "rent-n2" };
+            string[] ids = { "rent-n1", "dealer-intro", "patrol-receiver", "care-omamori", "dealer-cartridge", "rent-n2",
+                "rin-night2-callback", "rent-n3", "rin-final-12b" };
             CollectionAssert.AreEquivalent(ids, ClinicCallRuntime.Calls.Select(c => c.id).ToArray());
             foreach (var id in ids)
             {

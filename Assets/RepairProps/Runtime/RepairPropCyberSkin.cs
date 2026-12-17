@@ -46,7 +46,7 @@ namespace BorderRepair.RepairProps
                 // The workspace and the AR layer style themselves.
                 if (Under<RepairPropContextPanel>(canvas) || Under<RepairPropArOverlay>(canvas)) continue;
                 if (Under<SurgeryCloseupPanel>(canvas) || Under<SurgeryCloseupOverlay>(canvas)) continue;
-                if (Under<RobotNightWorkspace>(canvas)) continue;
+                if (Under<Berth04Opening>(canvas) || Under<RobotNightWorkspace>(canvas)) continue;
                 Skin(canvas.transform);
             }
         }

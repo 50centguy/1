@@ -103,7 +103,7 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
             Log($"Received {sku}, object {receiver.GetInstanceID()}, case {session.CurrentCase.caseId}.");
             recorder = B1CoatingReplay.Begin(cosmetics.gameObject, CurrentCamera);
 
-            yield return OpenAppearance();
+            yield return RevealPanel();
             yield return Reject("powered and connected");
             foreach (var diagnostic in bridge.Flow.Definition.tests) Command("test." + diagnostic.id);
             Command("power.off");
@@ -120,9 +120,10 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
             int invalid = record.InvalidActionCount;
             var compare = new RepairComparison();
             yield return Benchmark(compare, true);
-            yield return OpenAppearance();
+            yield return RevealPanel();
             Shot("coat-01-pickup-ui");
-            yield return Press(Control<Button>("拿起去涂装"));
+            // The bench has no appearance editor in the B1: its tab sends the receiver to the booth.
+            yield return Press(Control<Button>("模式_外观"));
             yield return Until(() => Transfer.Carrying && !clinic.ConsoleOpen, "pickup from repair UI");
             Assert.IsFalse(clinic.Carrying, "intake delivery already finished");
             Assert.IsTrue(clinic.HandlingWorkItem, "receiver reserves the hands during the booth transfer");
@@ -248,10 +249,12 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
         IEnumerator Reject(string state)
         {
             yield return null;
-            var button = Control<Button>("拿起去涂装");
+            var button = Control<Button>("模式_外观");
             Assert.IsFalse(Transfer.CanTakeFromBench, state);
-            Assert.IsFalse(button.IsInteractable(), state);
+            yield return RevealPanel();
             yield return Press(button);
+            yield return null;
+            Assert.IsFalse(bridge.ContextPanel.AppearanceOpen, state + ": no editor opens on the bench");
             Assert.IsFalse(Transfer.TakeFromBench(),state); // also exercise the guard behind the disabled UI
             Assert.IsFalse(Transfer.Carrying || Transfer.AtBooth, state);
             Assert.IsTrue(clinic.ConsoleOpen && bridge.CanInteract, state);
@@ -336,16 +339,11 @@ namespace BorderRepair.RepairProps.Cosmetics.Tests
             yield return Until(() => !Transfer.Carrying && Transfer.AtBooth == atBooth, "aimed E placement " + target.name);
         }
 
-        IEnumerator OpenAppearance()
+        IEnumerator RevealPanel()
         {
-            if (!bridge.ContextPanel.AppearanceOpen)
-            {
-                Pointer(new Vector2(Screen.width-4, Screen.height*.55f), false);
-                yield return new WaitForSecondsRealtime(.65f);
-                yield return Press(Control<Button>("模式_外观"));
-            }
-            yield return Until(() => bridge.ContextPanel.AppearanceOpen, "repair HUD appearance tab");
-            yield return null;
+            Pointer(new Vector2(Screen.width-4, Screen.height*.55f), false);
+            yield return new WaitForSecondsRealtime(.65f);
+            Assert.That(Control<Button>("模式_外观").GetComponentInChildren<Text>().text, Is.EqualTo("去喷涂台"));
         }
 
         static T Control<T>(string name) where T : Selectable =>

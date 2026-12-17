@@ -147,17 +147,9 @@ namespace BorderRepair.RepairProps
         void DressPaintBooth(Transform booth)
         {
             Place(booth,"P09",new Vector3(.106f,.0245f,0),new Vector3(.639f,.005f,.515f));
-            Place(booth,"P04",new Vector3(-.327f,.0245f,-.074f),new Vector3(.231f,.211f,.323f),new Vector3(0,180f,0));
-            var cards = Node(booth,"Sloping sample display",new Vector3(-.327f,.040f,-.222f));
-            cards.localRotation = Quaternion.Euler(-32f,0,0);
-            Place(cards,"P02",new Vector3(0,.004f,.086f),new Vector3(.145f,.010f,.197f),new Vector3(0,90f,0));
-            Place(cards,"P03",new Vector3(0,.004f,.259f),new Vector3(.195f,.003f,.108f),new Vector3(0,-4f,0));
-            // The sample display is a heavy sloped tray, so its front edge needs a
-            // visible shelf and two feet instead of reading as a floating panel.
-            Box(booth,"Sample display lower shelf",-.327f,.031f,-.222f,.250f,.012f,.198f,traySteel);
-            Box(booth,"Sample display left foot",-.435f,.050f,-.222f,.018f,.050f,.046f,graphite);
-            Box(booth,"Sample display right foot",-.219f,.050f,-.222f,.018f,.050f,.046f,graphite);
-            Box(booth,"Sample display rear brace",-.327f,.055f,-.135f,.022f,.058f,.018f,graphite);
+            var supplies = Resources.Load<GameObject>("PaintBoothDressing/Paint supplies");
+            var fitted = Instantiate(supplies,booth,false);
+            fitted.name = supplies.name;
             Place(booth,"P05",new Vector3(.405f,.238f,-.095f),new Vector3(.096f,.075f,.073f),new Vector3(0,90f,0));
             var clamp = Place(booth,"P01",new Vector3(0,.085f,-.038f),new Vector3(.175f,.106f,.113f));
             if (clamp != null) SpraySeatHeight = .075f;
@@ -165,10 +157,10 @@ namespace BorderRepair.RepairProps
 
         // One shallow carrier locates the loose cover and the existing removable bath insert.
         // Rails follow the clear positions found by the real part-packing pass.
-        internal void MakeReceiverPartsCarrier(Transform parking,Bounds cover,Bounds insert,float surface)
+        internal void MakeReceiverPartsCarrier(Transform parking,Bounds? coverBounds,Bounds insert,float surface)
         {
-            var outline=cover;
-            outline.Encapsulate(insert);
+            var outline=insert;
+            if (coverBounds.HasValue) outline.Encapsulate(coverBounds.Value);
             outline.Expand(new Vector3(.012f,0,.012f));
             var root=Node(parking,"Receiver service parts carrier",Vector3.zero);
             root.position=new Vector3(outline.center.x,surface,outline.center.z);
@@ -179,6 +171,8 @@ namespace BorderRepair.RepairProps
                 Box(root,"Folded tray side",side*width*.5f,.003f,0,.002f,.006f,depth,graphite);
                 Box(root,"Folded tray end",0,.003f,side*depth*.5f,width,.006f,.002f,graphite);
             }
+            if (!coverBounds.HasValue) return; // The bath insert has its own rim when the cover is across the mat.
+            var cover=coverBounds.Value;
             // Use only a free portion of the packed tray for the antistatic parts bag.
             float start=cover.max.x+.004f, end=outline.max.x-.004f;
             if (end-start >= .052f && cover.max.z+.003f < insert.min.z)

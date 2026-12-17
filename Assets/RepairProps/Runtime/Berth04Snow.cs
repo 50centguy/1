@@ -22,7 +22,7 @@ namespace BorderRepair.RepairProps
     // blade gathers goes on a heap where the push ends; heaps near each other grow into one, and can be walked into.
     //
     // Snow keeps falling: what is trodden or cleared fills back in, footprints in about three minutes, a cleared strip in
-    // about ten. The blade scrapes while it moves, a heap thumps down (sounds made in code, no assets); steps are silent.
+    // about ten. The blade scrapes while it moves, a heap thumps down (sounds made in code, no assets); boots crunch where the snow takes a print.
     [DefaultExecutionOrder(1000)]
     public sealed partial class Berth04Snow : MonoBehaviour
     {
@@ -74,7 +74,7 @@ namespace BorderRepair.RepairProps
 
         const int Rate = 22050;
         AudioSource sfx, scrapeLoop;
-        AudioClip flump, knock;
+        AudioClip flump, knock, bootStep;
         readonly List<AudioClip> ownClips = new List<AudioClip>();
         float scrapeLevel;
 
@@ -443,6 +443,7 @@ namespace BorderRepair.RepairProps
             var f = d.normalized;
             var right = Vector3.Cross(Vector3.up, f);
             stepLeft = !stepLeft;
+            if (stepLeft && d.sqrMagnitude < 1f) Play(bootStep,.38f, UnityEngine.Random.Range(.91f,1.07f));
             var foot = p + right * (stepLeft ? -.11f : .11f);
             Stamp(foot, right, .07f, .13f, 0, 150);
             lastStep = p;
@@ -607,6 +608,7 @@ namespace BorderRepair.RepairProps
             scrapeLoop = gameObject.AddComponent<AudioSource>();
             scrapeLoop.playOnAwake = false; scrapeLoop.spatialBlend = 0; scrapeLoop.loop = true; scrapeLoop.volume = 0;
             scrapeLoop.clip = Clip("Shovel scrape", SynthScrape());
+            bootStep = Resources.Load<AudioClip>("SnowBootStep");
             flump = Clip("Snow heap", SynthFlump());
             knock = Clip("Shovel knock", SynthKnock());
         }
@@ -721,7 +723,7 @@ namespace BorderRepair.RepairProps
             rect.anchorMin = rect.anchorMax = new Vector2(.5f, .5f); rect.pivot = new Vector2(.5f, 1f); rect.anchoredPosition = new Vector2(0, -22);
             rect.sizeDelta = new Vector2(240, 28);
             var back = hintBox.GetComponent<Image>(); back.raycastTarget = false; back.color = new Color(0, 0, 0, .62f);
-            var label = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            var label = new GameObject("Text", typeof(RectTransform), typeof(global::BorderRepair.LocalizedText));
             label.transform.SetParent(hintBox.transform, false);
             var lr = (RectTransform)label.transform;
             lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one; lr.offsetMin = lr.offsetMax = Vector2.zero;

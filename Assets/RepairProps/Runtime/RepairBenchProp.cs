@@ -27,7 +27,7 @@ namespace BorderRepair.RepairProps
         bool open, initialized;
         Light lampLight;
         // In hand: the tool leaves the tray and follows the pointer, its tip on the spot it would work on.
-        bool holding, posed, hasTip;
+        bool holding, returning, posed, hasTip;
         Vector3 holdTip, holdShaft, tipLocal, centerLocal, posNow;
         Quaternion rotNow;
         Collider[] colliders;
@@ -91,16 +91,30 @@ namespace BorderRepair.RepairProps
             holdTip = tip; holdShaft = shaft.sqrMagnitude > 1e-6f ? shaft.normalized : Vector3.up;
             if (holding) return;
             holding = true;
+            returning = false;
             if (!StationaryMeter) SetColliders(false);
         }
 
         /// <summary>Back to the tray (lifted while it is still the selected tool).</summary>
-        public void PutBack()
+        public void PutBack(bool immediately = false)
         {
             LoupeRequested = false;
-            if (!holding) return;
+            if (!holding && !(returning && immediately)) return;
             holding = false;
-            if (!StationaryMeter) SetColliders(true);
+            if (StationaryMeter) return;
+            returning = !immediately;
+            if (immediately)
+            {
+                // On a direct tool swap the returning tool must release both the cursor and the next tool's slot.
+                lift = 0;
+                scaleNow = 1;
+                transform.localScale = restScale;
+                posNow = restPosition;
+                rotNow = restRotation;
+                transform.SetPositionAndRotation(posNow, rotNow);
+                Physics.SyncTransforms();
+                SetColliders(true);
+            }
         }
 
         void SetColliders(bool on)
@@ -169,11 +183,9 @@ namespace BorderRepair.RepairProps
                         if (CradledLoupe) return label + " · 点击拿起，右键放回";
                         if (IsCleaner && Method == BorderRepair.Cleaning.CleanMethod.Tweezers)
                             return "镊子 · 按住海带露出的一端，沿槽拉出";
-                        if (IsCleaner && Method == BorderRepair.Cleaning.CleanMethod.WaterCloth)
-                            return "擦布 · 按住左键，沿发白的浸水线擦拭";
                         if (IsCleaner && RepairBenchV2Runtime.Current != null && RepairBenchV2Runtime.Current.StagedCleaning)
                             return BorderRepair.TwoNight.ClinicCleaningController.MethodLabel(Method) + " · 点击拿起，按住左键清理";
-                        return label + (painter ? " · 点击打开 / 收起外观涂装" : cleaner ? " · 点击拿起，按住左键清理" : hasTool ? " · 点击拿起" : " · 点击换成空手检查");
+                        return label + (painter ? (RepairPropWorkspaceLayout.SendToPaintBooth != null ? " · 点击把物件端去喷涂台" : " · 点击打开 / 收起外观涂装") : cleaner ? " · 点击拿起，按住左键清理" : hasTool ? " · 点击拿起" : " · 点击换成空手检查");
                     case RepairBenchPropKind.Lamp: return "台灯 · 点击" + (LampOn ? "关灯" : "开灯");
                     case RepairBenchPropKind.Terminal: return label + " · 点击采购配件";
                     case RepairBenchPropKind.Manual: return label + " · 点击打开";
@@ -287,6 +299,11 @@ namespace BorderRepair.RepairProps
                         posNow.y += Mathf.Max(0, lensFloor + .002f - lowest);
                     }
                     transform.SetPositionAndRotation(posNow, rotNow);
+                    if (returning && Vector3.Distance(posNow, position) < .006f && Quaternion.Angle(rotNow, rotation) < 3f)
+                    {
+                        returning = false;
+                        SetColliders(true);
+                    }
                     break;
             }
         }

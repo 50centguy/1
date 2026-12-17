@@ -80,8 +80,7 @@ namespace BorderRepair.RepairProps
             }
 
             var support = Node(transform, "Loupe cradle", new Vector3(.198f, 0, -.018f));
-            Box(support, "Rubber sole", Vector3.up * .002f, new Vector3(.104f, .004f, .076f), rubber);
-            Box(support, "Cast base", Vector3.up * .013f, new Vector3(.11f, .020f, .081f), steel);
+            // Keep the authored tool-home anchor while the handheld lens rests on the mat.
             var head = Node(support, "BV2_Tool_Loupe", Vector3.up * .109f);
             var lens = head.gameObject.AddComponent<RepairBenchProp>();
             lens.Configure(RepairBenchPropKind.Tool, loupe != null ? loupe.Label : "放大镜");
@@ -107,19 +106,24 @@ namespace BorderRepair.RepairProps
             var aperture = FindMarker(bezel, "LensRadius");
             float glassRadius = aperture != null ? head.InverseTransformPoint(aperture.position).magnitude : radius * .93f;
             BuildLens(head, glassRadius);
-            foreach (float side in new[] { -1f, 1f })
-            {
-                float cheek = side * (radius + .006f);
-                Rod(support, "Cradle fork", new Vector3(side * .026f, .022f, .006f), new Vector3(cheek, .107f, .006f), .009f, steel);
-                Rod(support, "Pivot pad", new Vector3(cheek, .109f, .006f), new Vector3(side * radius, .109f, .006f), .015f, rubber);
-            }
             lens.SetLensEnvelope(bezelBounds, mat.max.y);
             var pick = head.gameObject.AddComponent<BoxCollider>();
             pick.center = bezelBounds.center;
             pick.size = bezelBounds.size;
+            RestOnMat(lens, mat.max.y);
             Debug.Log($"[B1 optics] meter={(body != null ? "WorkbenchV4/meter" : "procedural")} " +
                 $"loupe={(bezel != null ? "WorkbenchV4/loupe" : "procedural")} headBounds={bezelBounds} " +
                 $"opticalCenter={head.position:F4} matY={mat.max.y:F4}", this);
+        }
+
+        internal static void RestOnMat(RepairBenchProp loupe, float surface)
+        {
+            var head = loupe.transform;
+            var home = head.parent;
+            head.SetPositionAndRotation(home.TransformPoint(new Vector3(.04f, 0, -.082f)),
+                home.rotation * Quaternion.Euler(90, 12, 0));
+            Physics.SyncTransforms();
+            head.position += Vector3.up * (surface + .002f - head.GetComponent<BoxCollider>().bounds.min.y);
         }
 
         Material Finish(string label, Color color, bool luminous = false)

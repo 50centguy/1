@@ -38,6 +38,7 @@ namespace BorderRepair.RepairProps
         RectTransform prompt;
         Text promptText;
 
+        public B1FittedChair FittedChair { get; private set; }
         public GameObject Table => table;
         public int StaticRenderers { get; private set; }
         public bool ChairPose { get; private set; }
@@ -45,7 +46,7 @@ namespace BorderRepair.RepairProps
         public float PoseAmount => pose;
         public int HiddenCount => hidden.Count;
         public SurgeryTableControl Aimed { get; private set; }
-        public IEnumerable<SurgeryTableControl> Controls => table != null ? table.GetComponentsInChildren<SurgeryTableControl>(true) : Enumerable.Empty<SurgeryTableControl>();
+        public IEnumerable<SurgeryTableControl> Controls => table != null ? table.GetComponentsInChildren<SurgeryTableControl>(true).Where(c => c.enabled) : Enumerable.Empty<SurgeryTableControl>();
         public bool StrapClosed(SurgeryTableControl strap) => straps.TryGetValue(strap, out var s) && s.closed.activeSelf;
         public int StrapsClosed => straps.Values.Count(s => s.closed.activeSelf);
         /// <summary>The swinging instrument tray (the operation sets parts on it).</summary>
@@ -108,6 +109,18 @@ namespace BorderRepair.RepairProps
             var swung = Quaternion.AngleAxis(90, Vector3.up) * (trayCentre - tray.position);
             var outward = Vector3.ProjectOnPlane(tray.position - floor, headDir);
             traySign = Vector3.Dot(swung, outward) >= 0 ? 1 : -1;
+            if (gameObject.scene.path == RepairBenchV2Runtime.PlayableClinicPath)
+                MountFittedChair();
+
+            if (FittedChair != null)
+            {
+                foreach (var strap in FittedChair.GetComponentsInChildren<SurgeryTableControl>(true))
+                {
+                    if (strap.Kind != SurgeryControlKind.Strap || strap.name == "Chest strap") continue;
+                    strap.enabled = false;
+                    strap.gameObject.SetActive(false);
+                }
+            }
             foreach (var control in Controls)
             {
                 foreach (var filter in control.GetComponentsInChildren<MeshFilter>(true))
@@ -117,13 +130,56 @@ namespace BorderRepair.RepairProps
                 {
                     var closed = control.transform.Cast<Transform>().First(c => c.name.EndsWith("_Closed")).gameObject;
                     var open = control.transform.Cast<Transform>().First(c => c.name.EndsWith("_Open")).gameObject;
-                    open.SetActive(false);
+                    closed.SetActive(FittedChair == null); open.SetActive(FittedChair != null);
                     straps[control] = (closed, open);
                 }
             }
-            StaticRenderers = V2StaticBatch.Combine(table, t => t == back || t == tray);
+            StaticRenderers = V2StaticBatch.Combine(table, t => t == back || t == tray || (FittedChair != null && t == FittedChair.transform));
+            if (FittedChair != null && !UnityEngine.XR.XRSettings.isDeviceActive) MoritaNeuralDock.Install(this);
             BuildPrompt();
         }
+
+        void MountFittedChair()
+        {
+            var model = Resources.Load<GameObject>("B1FittedChair/MoritaChair");
+            if (model == null || model.GetComponent<B1FittedChair>() == null)
+            {
+                Debug.LogError("B1 fitted chair resource failed to load.", this);
+                return;
+            }
+            // The articulated instrument tray and pendant still serve the operation and its pick targets.
+            foreach (var r in table.GetComponentsInChildren<Renderer>(true))
+            {
+                switch (r.name)
+                {
+                    case "BST_Tray": case "BST_Pendant": case "BST_PendantCable":
+                    case "BST_IVPole": case "BST_IVBag": case "BST_Monitor": case "BST_Monitor_Screen":
+                        continue;
+                }
+                r.enabled = false;
+                foreach (var c in r.GetComponents<Collider>()) c.enabled = false;
+            }
+            foreach (var c in Controls.ToArray())
+                if (c.Kind == SurgeryControlKind.Strap) { c.enabled = false; c.gameObject.SetActive(false); }
+            var instance = Instantiate(model, floor, Quaternion.LookRotation(-headDir), table.transform);
+            // The legacy table root carries the FBX unit scale; attach while preserving world metres.
+            instance.transform.SetParent(null, true);
+            instance.transform.localScale = Vector3.one;
+            instance.transform.SetParent(table.transform, true);
+            FittedChair = instance.GetComponent<B1FittedChair>();
+            SetOccupiedRecline(1);
+        }
+
+        internal void SetOccupiedRecline(float amount)
+        {
+            pose = Mathf.Clamp01(amount);
+            ChairPose = pose > .5f;
+            FittedChair.SetRecline(pose);
+        }
+
+        public bool CanCloseStraps => FittedChair == null ||
+            (pose <= .001f && SurgeryPatientRuntime.Current != null &&
+             SurgeryPatientRuntime.Current.CanChooseBelt);
 
         Transform Find(string name) => table.GetComponentsInChildren<Transform>(true).First(t => t.name == name);
 
@@ -163,8 +219,17 @@ namespace BorderRepair.RepairProps
         {
             switch (control.Kind)
             {
-                case SurgeryControlKind.Pendant: ChairPose = !ChairPose; break;
+                case SurgeryControlKind.Inhaler:
+                    SurgeryPatientRuntime.Current?.PickUpInhaler();
+                    break;
+                case SurgeryControlKind.OfferInhaler:
+                    SurgeryPatientRuntime.Current?.AcceptInhaler();
+                    break;
+                case SurgeryControlKind.Pendant:
+                    if (FittedChair == null || SurgeryPatientRuntime.Current?.Busy != true) ChairPose = !ChairPose;
+                    break;
                 case SurgeryControlKind.Tray: TrayOut = !TrayOut; break;
+                case SurgeryControlKind.NeuralDock:
                 case SurgeryControlKind.Patient:
                     if (SurgeryCloseupRuntime.Current != null) SurgeryCloseupRuntime.Current.Open();   // the operation happens close up
                     break;
@@ -176,9 +241,25 @@ namespace BorderRepair.RepairProps
                     if (straps.TryGetValue(control, out var s))
                     {
                         bool close = !s.closed.activeSelf;
+                        if (close && !CanCloseStraps) break;
+                        if (FittedChair != null && SurgeryPatientRuntime.Current != null)
+                        {
+                            if (close && !SurgeryPatientRuntime.Current.BeginBuckle()) break;
+                            if (!close && SurgeryProcedureRuntime.Current?.Complete != true) break;
+                            if (close) break; // the buckle lands during his preparation gesture
+                        }
                         s.closed.SetActive(close); s.open.SetActive(!close);
                     }
                     break;
+            }
+        }
+
+        internal void FastenChest()
+        {
+            foreach (var belt in straps.Values)
+            {
+                belt.closed.SetActive(true);
+                belt.open.SetActive(false);
             }
         }
 
@@ -186,7 +267,11 @@ namespace BorderRepair.RepairProps
         {
             if (table == null) return;
             float t = 1f - Mathf.Exp(-4f * Time.unscaledDeltaTime);
-            pose = Mathf.Lerp(pose, ChairPose ? 1 : 0, t);
+            if (FittedChair == null || SurgeryPatientRuntime.Current?.Busy != true)
+            {
+                pose = Mathf.Lerp(pose, ChairPose ? 1 : 0, t);
+                if (FittedChair != null) FittedChair.SetRecline(pose);
+            }
             trayAmount = Mathf.Lerp(trayAmount, TrayOut ? 1 : 0, 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime));
             back.rotation = Tilt(BackChair * pose) * backRest;
             head.rotation = Tilt((BackChair + HeadRelative) * pose) * headRest;
@@ -249,7 +334,7 @@ namespace BorderRepair.RepairProps
             var label = (RectTransform)new GameObject("Text", typeof(RectTransform)).transform;
             label.SetParent(prompt, false);
             label.anchorMin = Vector2.zero; label.anchorMax = Vector2.one; label.offsetMin = new Vector2(10, 2); label.offsetMax = new Vector2(-10, -2);
-            promptText = label.gameObject.AddComponent<Text>();
+            promptText = label.gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             promptText.font = RepairPropCyberStyle.UiFontOr(UIFontProvider.GetCjkFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf")));
             promptText.fontSize = 14; promptText.color = RepairPropCyberStyle.Hot; promptText.alignment = TextAnchor.MiddleCenter; promptText.raycastTarget = false;
             promptText.horizontalOverflow = HorizontalWrapMode.Overflow;

@@ -22,6 +22,9 @@ namespace BorderRepair.RepairProps.Dialogue
         int index = -1;
         string chosenNext;
         bool picked;
+        int? replyInputFrame;
+
+        public bool ClaimsNumberKeys(int frame) => AwaitingChoice || replyInputFrame == frame;
 
         public DialogueRunner(Call call, IDialogueWorld world, Action<string, bool> setFlag)
         {
@@ -63,16 +66,55 @@ namespace BorderRepair.RepairProps.Dialogue
             if (i >= lines.Length) { Ended = true; return false; }
             var line = lines[i];
             Apply(line.set);
-            if (line.choices != null)
-                foreach (var c in line.choices)
-                    if (c != null && DialogueCondition.Evaluate(c.when, world)) visible.Add(c);
+            LoadChoices(line);
             return true;
         }
 
+        public string ReplyTarget => chosenNext;
+        public bool HasReply => picked;
+
+        // Reconstruct the displayed line without applying its side effects a second time.
+        public bool Restore(int savedIndex, bool replied, string target)
+        {
+            if (savedIndex < 0 || savedIndex >= Lines.Length) return false;
+            index = savedIndex;
+            visible.Clear();
+            Ended = false;
+            picked = false;
+            chosenNext = null;
+            if (replied && Line.choices != null)
+            {
+                // A choice may have changed its own visibility. Match the authored destination.
+                foreach (var choice in Line.choices)
+                {
+                    if (choice == null) continue;
+                    var next = string.IsNullOrWhiteSpace(choice.next) ? Line.next : choice.next;
+                    if (!string.Equals(next?.Trim() ?? "", target?.Trim() ?? "", StringComparison.Ordinal)) continue;
+                    if (!string.IsNullOrWhiteSpace(next) && !string.Equals(next.Trim(), End, StringComparison.OrdinalIgnoreCase)
+                        && IndexOf(next.Trim()) < 0) continue;
+                    picked = true;
+                    chosenNext = next;
+                    break;
+                }
+            }
+            if (!picked) LoadChoices(Line);
+            return true;
+        }
+
+        void LoadChoices(CallLine line)
+        {
+            if (line.choices != null)
+                foreach (var c in line.choices)
+                    if (c != null && DialogueCondition.Evaluate(c.when, world)) visible.Add(c);
+        }
+
         /// <summary>Picks a reply: applies its flags and remembers where it leads. Returns it (its text is the player's line), or null if out of range.</summary>
-        public Choice Choose(int i)
+        public Choice Choose(int i) => Choose(i, null);
+
+        public Choice Choose(int i, int? inputFrame)
         {
             if (i < 0 || i >= visible.Count) return null;
+            replyInputFrame = inputFrame;
             var choice = visible[i];
             visible.Clear();
             Apply(choice.set);

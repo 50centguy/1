@@ -49,7 +49,7 @@ namespace BorderRepair.TwoNight
 
         public static Text Label(Transform parent, string name, string text, Font font, int size, Vector2 pos, Vector2 box, Color color, TextAnchor align = TextAnchor.UpperLeft, FontStyle style = FontStyle.Normal)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            var go = new GameObject(name, typeof(RectTransform), typeof(global::BorderRepair.LocalizedText));
             go.transform.SetParent(parent, false);
             var rt = (RectTransform)go.transform;
             rt.anchorMin = rt.anchorMax = new Vector2(0, 1); rt.pivot = new Vector2(0, 1);

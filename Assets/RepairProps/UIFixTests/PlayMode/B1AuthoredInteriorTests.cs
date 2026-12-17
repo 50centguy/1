@@ -56,7 +56,10 @@ namespace BorderRepair.RepairProps.UI.Tests
                 var savedBooth = paintStation.Find("B1 Paint Booth");
                 var liveBooth = runtime.GetComponent<B1CornerWorkshop>().PaintBooth;
                 SamePose(savedBooth, liveBooth);
-                SamePose(paintStation.Find("B1 Rear Worktop"), liveBooth.parent.Find("B1 Rear Worktop"));
+                SamePose(paintStation, liveBooth.parent);
+                // The continuous right return is part of the fitted L desk, while the booth has its own mount.
+                const string deskShell = "右转 L 型维修桌/DeskBody";
+                SamePose(savedSurface.Find(deskShell), liveSurface.Find(deskShell));
                 SamePose(savedBooth.Find("Paint Booth Shell/转盘总成"), liveBooth.Find("Paint Booth Shell/转盘总成"));
                 var dock = "Paint Booth Shell/Airbrush dock";
                 SamePose(savedBooth.Find(dock), liveBooth.Find(dock));
@@ -76,7 +79,7 @@ namespace BorderRepair.RepairProps.UI.Tests
                     SamePose(savedLights[i].transform, liveLights[i].transform);
                     Assert.That(liveLights[i].intensity, Is.EqualTo(savedLights[i].intensity).Within(.001f));
                 }
-                var liveTop = liveSurface.Find("BV2_Top");
+                var liveTop = liveSurface.Find("右转 L 型维修桌/BV2_Top");
                 Assert.That(liveTop.GetComponent<Collider>().enabled, Is.True, "Tabletop collision follows the authored surface.");
                 foreach (var name in new[] { "Screwdriver", "Spudger", "Cleaner", "Solvent", "Scraper", "Meter", "Loupe" })
                 {

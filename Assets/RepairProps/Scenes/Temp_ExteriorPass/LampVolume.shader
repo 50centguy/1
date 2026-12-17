@@ -6,6 +6,7 @@ Shader "BorderRepair/Exterior/LampVolume"
     {
         _Color ("Colour", Color) = (1, .75, .48, 1)
         _Intensity ("Intensity", Float) = .25
+        [PerRendererData] _SourceOffsetWS ("Lamp housing offset", Vector) = (0, 0, 0, 0)
     }
     SubShader
     {
@@ -26,13 +27,14 @@ Shader "BorderRepair/Exterior/LampVolume"
             CBUFFER_START(UnityPerMaterial)
             half4 _Color;
             half _Intensity;
+            float4 _SourceOffsetWS;
             CBUFFER_END
             struct A { float4 p : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; };
             struct V { float4 p : SV_POSITION; float3 w : TEXCOORD0; float3 n : TEXCOORD1; float along : TEXCOORD2; float fog : TEXCOORD3; };
             V vert(A a)
             {
                 V o;
-                o.w = TransformObjectToWorld(a.p.xyz);
+                o.w = TransformObjectToWorld(a.p.xyz) + _SourceOffsetWS.xyz;
                 o.p = TransformWorldToHClip(o.w);
                 o.n = TransformObjectToWorldNormal(a.n);
                 o.along = a.uv.y;

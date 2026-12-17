@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BorderRepair.TwoNight;
 using BorderRepair.UI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -22,6 +23,8 @@ namespace BorderRepair.RepairProps
         public struct Save
         {
             public SaveKind kind;
+            public TwoNightPhase phase;
+            public bool privateRepair;
             public string order, time, message;
             public int cash, rent, due, shortfall;
         }
@@ -330,7 +333,13 @@ namespace BorderRepair.RepairProps
             bool english = GameLocalization.Language == GameLanguage.English;
             title.text = Say("港口修理店", "港の修理店", "Harbor Repair Shop");
             title.fontSize = english ? 48 : 60;
-            subtitle.text = english ? "B1  //  CYBERWARE REPAIR  //  TWO-NIGHT DEMO" : Say("HARBOR REPAIR SHOP  //  B1 義体修理  //  两晚试玩版", "HARBOR REPAIR SHOP  //  B1 義体修理  //  二夜体験版", "");
+            subtitle.text = Say("HARBOR REPAIR SHOP  //  B1 义体维修", "HARBOR REPAIR SHOP  //  B1 義体修理", "B1  //  CYBERWARE REPAIR");
+            var (progress, destination) = save.phase switch
+            {
+                TwoNightPhase.Night2Ended => (Say("第二晚已打烊", "第二夜 閉店", "Night two closed"), Say("第三晚", "第三夜", "Night Three")),
+                TwoNightPhase.Night3Ended => (Say("第三晚已结账", "第三夜 精算済み", "Night three settled"), Say("查看账本", "帳簿を見る", "View ledger")),
+                _ => (Say("第一晚已结束", "第一夜 終了", "Night one over"), Say("第二晚", "第二夜", "Night Two"))
+            };
             hints.text = Say("方向键 选择    Enter / 左键 确认    F1 操作", "方向キー 選択    Enter / 左クリック 決定    F1 操作ガイド", "Arrows  select    Enter / click  confirm    F1  controls");
             warnText.text = Say("视觉链路中断", "視覚リンク切断", "VISUAL LINK LOST");
             foreach (var line in lines)
@@ -348,7 +357,7 @@ namespace BorderRepair.RepairProps
                 {
                     Row.Return => Say("暂停中", "一時停止", "Paused"),
                     Row.New => save.kind == SaveKind.None ? Say("从雪夜开业", "雪の夜から", "From the snow") : Say("重新开始", "最初から", "Start over"),
-                    Row.Continue => save.kind == SaveKind.Ok ? Say("第二晚", "第二夜", "Night Two") : save.kind == SaveKind.Broken ? Say("存档不能用", "読込不可", "Unreadable") : Say("没有存档", "セーブなし", "No save"),
+                    Row.Continue => save.kind == SaveKind.Ok ? destination : save.kind == SaveKind.Broken ? Say("存档不能用", "読込不可", "Unreadable") : Say("没有存档", "セーブなし", "No save"),
                     _ => "",
                 };
             }
@@ -360,7 +369,7 @@ namespace BorderRepair.RepairProps
             }
             confirmHead.text = Say("重新开始", "最初から始める", "START OVER");
             confirmText.text = save.kind == SaveKind.Ok
-                ? Say($"已有存档：第一晚已结束，现金 {save.cash:N0}。\n从第一晚开始会删除它。", $"セーブあり：第一夜終了、所持金 {save.cash:N0}。\n最初から始めると削除されます。", $"There is a save: night one is over, cash {save.cash:N0}.\nStarting over deletes it.")
+                ? Say($"{progress}，现金 {save.cash:N0}。\n从第一晚开始会删除此存档。", $"{progress}・所持金 {save.cash:N0}。\n最初から始めるとこのセーブは削除されます。", $"{progress}. Cash {save.cash:N0}.\nStarting over deletes this save.")
                 : Say("现有的存档读不了。\n从第一晚开始会删除它。", "今のセーブは読み込めません。\n最初から始めると削除されます。", "The save on disk cannot be read.\nStarting over deletes it.");
             yesText.text = Say("删除并开始", "削除して開始", "Delete it");
             noText.text = Say("取消", "やめる", "Cancel");
@@ -377,13 +386,18 @@ namespace BorderRepair.RepairProps
             }
             cardName.text = Say("七号", "七号", "UNIT 07");
             cardOrder.text = save.order ?? "";
-            cardState.text = broken ? Say("无法读取", "読込不可", "Unreadable") : Say("待修", "修理待ち", "Awaiting repair");
+            cardState.text = broken ? Say("无法读取", "読込不可", "Unreadable") : save.phase switch
+            {
+                TwoNightPhase.Night2Ended or TwoNightPhase.Night3Ended => save.privateRepair
+                    ? Say("已复测", "再検査済み", "Retested") : Say("原厂代检", "メーカー点検", "Factory service"),
+                _ => Say("待修", "修理待ち", "Awaiting repair")
+            };
             cardState.color = broken ? RepairPropCyberStyle.Bad : RepairPropCyberStyle.Warn;
             cardTime.text = save.time ?? "";
             string[] names = { Say("进度", "進行", "Progress"), Say("现金", "所持金", "Cash"), Say("房租", "家賃", "Rent"), Say("还差", "不足", "Short by") };
             string[] values =
             {
-                Say("第一晚已结束", "第一夜 終了", "Night one over"), save.cash.ToString("N0"),
+                progress, save.cash.ToString("N0"),
                 Say($"{save.rent:N0} · 第 {save.due} 晚到期", $"{save.rent:N0} ・ 第{save.due}夜まで", $"{save.rent:N0}, due night {save.due}"),
                 save.shortfall > 0 ? save.shortfall.ToString("N0") : Say("够了", "足りる", "Covered"),
             };

@@ -32,6 +32,7 @@ namespace BorderRepair.RepairProps
         public static ClinicNpcRuntime Current { get; private set; }
 
         sealed class Booth { public ClinicNpc npc; public Camera camera; public RenderTexture texture; public float wanted; }
+        readonly Dictionary<string, Texture2D> contactPhotos = new Dictionary<string, Texture2D>();
         readonly Dictionary<string, Booth> booths = new Dictionary<string, Booth>();
         readonly List<Light> studioLights = new List<Light>();
         UnifiedClinicDirector clinic;
@@ -42,6 +43,8 @@ namespace BorderRepair.RepairProps
 
         public ClinicNpc Customer => customer;
         public string CustomerName => customer != null ? customer.NpcName : null;
+        /// <summary>A customer is still on the way out with the repaired item.</summary>
+        public bool Collecting => collecting != null;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetHooks() { SceneManager.sceneLoaded -= OnSceneLoaded; Current = null; }
@@ -102,6 +105,12 @@ namespace BorderRepair.RepairProps
 
         void CollectDelivery(string caseId, GameObject item)
         {
+            if (clinic.State.phase == TwoNightPhase.Night3Ledger && clinic.State.clinicOrigin == ClinicOrigin.Berth04 &&
+                caseId == TwoNightRun.CartridgeCaseId)
+            {
+                CollectCartridge(item);
+                return;
+            }
             if (ClinicLayout.Active == null || NpcForCase(caseId) != "Rin") return;
             if (customer == null)
             {
@@ -121,6 +130,51 @@ namespace BorderRepair.RepairProps
             customerKey = null;
         }
 
+        void CollectCartridge(GameObject item)
+        {
+            if (item == null) return;
+            clinic.BeginFrankiePickup(item);
+            if (customer == null || customer.NpcName != "Gen")
+            {
+                if (customer != null) Destroy(customer.gameObject);
+                customer = Spawn("Gen", transform);
+                if (customer == null) return;
+                customer.transform.position = Entrance;
+                customer.WalkTo(Approach.Concat(new[] { DeliverSpot }), ClinicLayout.D(ClinicLayout.Station.Counter, Vector3.right));
+            }
+            // Claim the original now, but leave it resting on the pad until the dealer reaches it.
+            item.transform.SetParent(transform, true);
+            collecting = customer;
+            customer = null;
+            customerKey = null;
+            StartCoroutine(CarryCartridgeOut(collecting, item));
+        }
+
+        System.Collections.IEnumerator CarryCartridgeOut(ClinicNpc dealer, GameObject item)
+        {
+            var forward = ClinicLayout.D(ClinicLayout.Station.Counter, Vector3.right);
+            while (dealer.Walking) yield return null;
+            // A handover can be requested in the frame before the actor switches from the intake pad.
+            dealer.WalkTo(new[] { DeliverSpot }, forward);
+            while (dealer.Walking) yield return null;
+            dealer.Face(forward);
+            foreach (var collider in item.GetComponentsInChildren<Collider>()) collider.enabled = false;
+            item.transform.SetParent(dealer.transform, true);
+            var chest = dealer.transform.position + Vector3.up * 1.04f + dealer.ModelForward * .24f;
+            var renderers = item.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToArray();
+            if (renderers.Length > 0)
+            {
+                var bounds = renderers[0].bounds;
+                foreach (var renderer in renderers.Skip(1)) bounds.Encapsulate(renderer.bounds);
+                item.transform.position += chest - bounds.center;
+            }
+            if (leaving != null) Destroy(leaving.gameObject);
+            clinic.FinishFrankiePickup(item, dealer.transform);
+            leaving = dealer;
+            collecting = null;
+            leaving.WalkTo(Approach.Reverse().Concat(new[] { Entrance }), -dealer.ModelForward);
+        }
+
         RinReceiverCollection PrepareCollection(GameObject item)
         {
             if (item == null) return null;
@@ -138,9 +192,20 @@ namespace BorderRepair.RepairProps
             return collection;
         }
 
-        /// <summary>Live portrait of an NPC; call every frame it is on screen (the booth sleeps half a second after the last call).</summary>
-        public Texture Portrait(string name, bool talking = false)
+        /// <summary>Contact photo, or the live studio feed for a connected call with Rin.</summary>
+        public Texture Portrait(string name, bool talking = false, bool connected = true)
         {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (name != "Rin")
+            {
+                if (!contactPhotos.TryGetValue(name, out var photo))
+                {
+                    photo = Resources.Load<Texture2D>("CallPhotos/" + name);
+                    contactPhotos[name] = photo;
+                }
+                return photo;
+            }
+            if (!connected) return null;
             if (!booths.TryGetValue(name, out var booth))
             {
                 booth = MakeBooth(name);
@@ -214,7 +279,7 @@ namespace BorderRepair.RepairProps
         // Who should be at the counter now, and where.
         void UpdateCustomer()
         {
-            if (collecting != null && customer == null) return;
+            if (Berth04Opening.HoldsCustomers || (collecting != null && customer == null)) return;
             string want = null;
             Vector3 spot = ReceiveSpot;
             var state = clinic.State;
@@ -230,6 +295,8 @@ namespace BorderRepair.RepairProps
                 want = NpcForCase(state.ActiveTrade.caseId);
                 spot = DeliverSpot;
             }
+            // The orders after the first come and go with UNIT 07 (Courier): nobody walks in for them.
+            if (state.phase == TwoNightPhase.Night1Counter && want != "Rin" && state.ActiveTrade != null && ClinicAssistantRuntime.CourierOn) want = null;
             if (want == null && state.phase == TwoNightPhase.Night1Counter &&
                 state.ActiveTrade?.state == ClinicTradeState.InRepair && NpcForCase(state.ActiveTrade.caseId) == "Rin" &&
                 ClinicLayout.Active != null)
@@ -277,8 +344,10 @@ namespace BorderRepair.RepairProps
             if (customer == null) return;
             if (want == "Rin" && clinic.ReceiveLampState == UnifiedClinicDirector.PadLamp.On)
                 customer.gameObject.AddComponent<RinReceiverHandoff>().Bind(clinic, customer);
-            customer.transform.position = Entrance;
+            bool openingArrival = Berth04Opening.FirstArrival;
+            customer.transform.position = openingArrival ? new Vector3(.23f, 0f, -4.45f) : Entrance;
             var route = new List<Vector3>(Approach) { spot };
+            if (openingArrival) route.Insert(0, Entrance);
             customer.WalkTo(route, ClinicLayout.D(ClinicLayout.Station.Counter, Vector3.right));
             if (want == "Rin" && clinic.DeliverLampState != UnifiedClinicDirector.PadLamp.Off && ClinicLayout.Active != null)
                 PrepareCollection(clinic.Station.Inspector.CurrentItem);

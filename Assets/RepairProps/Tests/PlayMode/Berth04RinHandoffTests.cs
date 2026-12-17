@@ -28,6 +28,7 @@ namespace BorderRepair.RepairProps.Tests
         [UnityTest]
         public IEnumerator Receiver_HandedOverAtCounter_RemainsInPlayerPossession()
         {
+            MoritaArrival.Enabled = false;   // the next order follows at once
             var clinic = Object.FindFirstObjectByType<UnifiedClinicDirector>();
             var sku = RepairPropSupplyPolicy.SkuFor(RepairPropKind.Receiver);
             Assert.That(ClinicSupplies.Purchase(clinic.State, new Dictionary<string, int> { { sku, 1 } },

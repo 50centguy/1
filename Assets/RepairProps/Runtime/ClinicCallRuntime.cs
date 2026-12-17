@@ -12,7 +12,7 @@ using Call = BorderRepair.RepairProps.RepairPropStoryText.Call;
 namespace BorderRepair.RepairProps
 {
     // Phone calls that carry the story between orders, in the visor like a holo-call: a card on the left with the
-    // caller's live portrait (ClinicNpcRuntime's studio), name and a typed subtitle line; the player's own lines in
+    // caller's contact photo or live portrait, name and a typed subtitle line; the player's own lines in
     // hot amber. Non-blocking: it never takes the cursor or pauses work. It rings first (T or a click answers; it picks
     // up by itself after a few seconds), lines advance on their own (T skips), and it hangs up after the last line.
     // Each call plays once per run, rung by its trigger condition in calls.json (checked in file order). A line with
@@ -27,15 +27,23 @@ namespace BorderRepair.RepairProps
         // The text is in Assets/RepairProps/Story/Resources/RepairPropsStory/calls.json (RepairPropStoryText).
         public static IReadOnlyList<Call> Calls => RepairPropStoryText.Calls;
 
-        static readonly HashSet<string> played = new HashSet<string>();
-        static readonly HashSet<string> flags = new HashSet<string>();
-        static TwoNightState playedFor;
+        static ClinicPhoneState preview = new ClinicPhoneState();
+        static ClinicPhoneState Phone => TwoNightRun.Current?.Phone ?? preview;
+        ClinicPhoneState activePhone;
+        TwoNightState unsavedFinal;
+        float retrySaveAt;
 
         /// <summary>Flags the calls have set this run (choices and lines with "set"); conditions read them as flag:name.</summary>
-        public static IReadOnlyCollection<string> Flags => flags;
-        public static bool HasFlag(string flag) => flags.Contains(flag);
-        public static void SetFlag(string flag, bool on) { if (on) flags.Add(flag); else flags.Remove(flag); }
-        public static bool Played(string id) => played.Contains(id);
+        public static IReadOnlyCollection<string> Flags => Phone.flags;
+        public static bool HasFlag(string flag) => Phone.flags.Contains(flag);
+        public static void SetFlag(string flag, bool on)
+        {
+            if (string.IsNullOrWhiteSpace(flag)) return;
+            var flags = Phone.flags;
+            if (!on) flags.Remove(flag);
+            else if (!flags.Contains(flag)) flags.Add(flag);
+        }
+        public static bool Played(string id) => Phone.completed.Contains(id);
 
         public static ClinicCallRuntime Current { get; private set; }
         public static Call Find(string id) => Calls.FirstOrDefault(c => c.id == id);
@@ -52,8 +60,13 @@ namespace BorderRepair.RepairProps
         const int MaxChoices = 4;
         const float CardHeight = 206, ChoiceRow = 30;
         float modeAt, lineAt, lineHold, sceneStart, lastHangup;
-        float pausedAt = -1f;
-        bool SceneDialogueBlocked => SurgeryCloseupRuntime.B1Open || clinic?.Counter?.DeliveryDialogueActive == true;
+        float pausedAt = -1f, nextCallCheck;
+        bool SceneDialogueBlocked => SurgeryCloseupRuntime.B1Open || clinic?.Counter?.DeliveryDialogueActive == true
+            || BetweenNights(TwoNightRun.Current);
+
+        // The night-end checkpoint already owns this cursor. Resume it in the next scene.
+        static bool BetweenNights(TwoNightState state) => state?.phase == TwoNightPhase.Night1Ended
+            || state?.phase == TwoNightPhase.Night2Ended;
         UnifiedClinicDirector clinic;
         Font font, mono, kana;
         Canvas canvas;
@@ -72,7 +85,7 @@ namespace BorderRepair.RepairProps
         public RectTransform Card => card;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetHooks() { SceneManager.sceneLoaded -= OnSceneLoaded; Current = null; played.Clear(); flags.Clear(); playedFor = null; }
+        static void ResetHooks() { SceneManager.sceneLoaded -= OnSceneLoaded; Current = null; preview = new ClinicPhoneState(); }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Install() => SceneManager.sceneLoaded += OnSceneLoaded;
@@ -90,7 +103,8 @@ namespace BorderRepair.RepairProps
         {
             Current = this;
             // While replies are up, 1-4 pick a reply and must not also switch the dock's fixed cameras.
-            BorderRepair.FirstOrder.FirstOrderInput.NumberKeysClaimed = () => Current != null && Current.Choosing && !SurgeryCloseupRuntime.B1Open;
+            BorderRepair.FirstOrder.FirstOrderInput.NumberKeysClaimed = () => Current != null && !Current.SceneDialogueBlocked
+                && Current.runner?.ClaimsNumberKeys(Time.frameCount) == true;
             sceneStart = Time.unscaledTime;
             font = RepairPropCyberStyle.UiFontOr(UIFontProvider.GetCjkFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf")));
             mono = RepairPropCyberStyle.Mono != null ? RepairPropCyberStyle.Mono : font;
@@ -178,7 +192,7 @@ namespace BorderRepair.RepairProps
 
         Text Label(Transform parent, string value, Font face, int size, float x, float y, float w, float h, Color color)
         {
-            var text = Rect("Label", parent, x, y, w, h).gameObject.AddComponent<Text>();
+            var text = Rect("Label", parent, x, y, w, h).gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             text.font = face; text.fontSize = size; text.color = color; text.text = value; text.raycastTarget = false; text.supportRichText = false;
             text.alignment = TextAnchor.MiddleLeft; text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Truncate;
             return text;
@@ -188,13 +202,23 @@ namespace BorderRepair.RepairProps
         public bool Begin(string id, bool force = false)
         {
             var next = Find(id);
-            if (SceneDialogueBlocked || next == null || mode != Mode.Idle || (!force && played.Contains(id))) return false;
-            played.Add(id);
+            if (SceneDialogueBlocked || next == null || mode != Mode.Idle || (!force && Played(id))) return false;
+            activePhone = Phone;
+            if (force || activePhone.pending != id)
+            {
+                if (!force && !string.IsNullOrEmpty(activePhone.pending)) return false;
+                activePhone.pending = id;
+                activePhone.line = 0;
+                activePhone.replied = false;
+                activePhone.replyTarget = null;
+            }
             call = next; mode = Mode.Ringing; modeAt = Time.unscaledTime;
-            runner = new DialogueRunner(call, new World(this), SetFlag);
+            runner = new DialogueRunner(call, new World(TwoNightRun.Current, this), SetFlag);
+            SaveFinalProgress();
             linePlayer = false; lineText = ""; linesShown = 0;
             ShowChoices();
             card.gameObject.SetActive(true);
+            Paint(modeAt);
             nameLine.text = call.name + "　·　" + call.title;
             subtitle.text = "";
             if (audioSource != null) { audioSource.clip = ring; audioSource.loop = true; audioSource.Play(); }
@@ -203,9 +227,21 @@ namespace BorderRepair.RepairProps
 
         public void Pickup()
         {
-            if (mode != Mode.Ringing || SceneDialogueBlocked) return;
+            if (mode != Mode.Ringing || activePhone != Phone || SceneDialogueBlocked) return;
             mode = Mode.Talking; modeAt = Time.unscaledTime;
             if (audioSource != null) { audioSource.Stop(); audioSource.loop = false; audioSource.PlayOneShot(blip); }
+            if (activePhone.line > 0 && runner.Restore(activePhone.line - 1, activePhone.replied, activePhone.replyTarget) && !runner.HasReply)
+            {
+                if (activePhone.replied)
+                {
+                    activePhone.replied = false;
+                    activePhone.replyTarget = null;
+                    SaveFinalProgress();
+                }
+                Show(runner.Line.player, runner.Line.text);
+                ShowChoices();
+                return;
+            }
             Advance();
         }
 
@@ -216,8 +252,22 @@ namespace BorderRepair.RepairProps
 
         public void Advance()
         {
-            if (mode != Mode.Talking || Choosing || SceneDialogueBlocked) return;
-            if (!runner.Advance()) { mode = Mode.Ending; modeAt = Time.unscaledTime; ShowChoices(); if (audioSource != null) audioSource.PlayOneShot(blip, .7f); return; }
+            if (mode != Mode.Talking || activePhone != Phone || Choosing || SceneDialogueBlocked) return;
+            if (!runner.Advance())
+            {
+                if (!activePhone.completed.Contains(call.id)) activePhone.completed.Add(call.id);
+                ClearPending(activePhone);
+                SaveFinalProgress();
+                mode = Mode.Ending;
+                modeAt = Time.unscaledTime;
+                ShowChoices();
+                if (audioSource != null) audioSource.PlayOneShot(blip, .7f);
+                return;
+            }
+            activePhone.line = runner.Index + 1;
+            activePhone.replied = false;
+            activePhone.replyTarget = null;
+            SaveFinalProgress();
             var current = runner.Line;
             // A choice-only line (no text) keeps the previous subtitle up while the replies wait.
             if (!string.IsNullOrEmpty(current.text)) Show(current.player, current.text);
@@ -227,9 +277,12 @@ namespace BorderRepair.RepairProps
         /// <summary>Picks reply i (0-based): the player says it, then the call follows where it leads.</summary>
         public void Choose(int i)
         {
-            if (!Choosing || SceneDialogueBlocked) return;
-            var choice = runner.Choose(i);
+            if (!Choosing || activePhone != Phone || SceneDialogueBlocked) return;
+            var choice = runner.Choose(i, Time.frameCount);
             if (choice == null) return;
+            activePhone.replied = true;
+            activePhone.replyTarget = runner.ReplyTarget;
+            SaveFinalProgress();
             ShowChoices();
             if (audioSource != null) audioSource.PlayOneShot(blip, .5f);
             if (!string.IsNullOrEmpty(choice.text)) Show(true, choice.text);
@@ -238,7 +291,14 @@ namespace BorderRepair.RepairProps
 
         void Show(bool player, string text)
         {
-            linePlayer = player; lineText = text ?? ""; linesShown++;
+            linePlayer = player;
+            lineText = text ?? "";
+            if (lineText.Contains("{rentShortfall}") && TwoNightRun.Current != null)
+            {
+                int missing = TwoNightRun.Current.RentShortfall;
+                lineText = missing == 0 ? "账我看了，房租已经够了。" : lineText.Replace("{rentShortfall}", missing.ToString());
+            }
+            linesShown++;
             subtitle.text = (player ? "你　" : call.name + "　") + lineText;
             subtitle.color = player ? RepairPropCyberStyle.Hot : RepairPropCyberStyle.Ink;
             lineAt = Time.unscaledTime;
@@ -268,9 +328,43 @@ namespace BorderRepair.RepairProps
             return -1;
         }
 
+        static void ClearPending(ClinicPhoneState phone)
+        {
+            phone.pending = null;
+            phone.line = 0;
+            phone.replied = false;
+            phone.replyTarget = null;
+        }
+
+        // Night three has no later checkout to capture replies made on the final ledger.
+        public static bool SaveAtFinalLedger(TwoNightState state, out string reason)
+        {
+            reason = null;
+            if (state == null || !state.threeNightStory || state.phase != TwoNightPhase.Night3Ended) return true;
+            return TwoNightSave.Write(state, out reason);
+        }
+
+        void SaveFinalProgress()
+        {
+            var state = TwoNightRun.Current;
+            if (SaveAtFinalLedger(state, out var reason)) { unsavedFinal = null; return; }
+            if (unsavedFinal != state) Debug.LogWarning("[ClinicCalls] " + reason);
+            unsavedFinal = state;
+            retrySaveAt = Time.unscaledTime + 2f;
+        }
+
         void Update()
         {
-            if (TwoNightRun.Current != playedFor) { playedFor = TwoNightRun.Current; played.Clear(); flags.Clear(); }
+            if (unsavedFinal != null && unsavedFinal != TwoNightRun.Current) unsavedFinal = null;
+            if (unsavedFinal != null && Time.unscaledTime >= retrySaveAt) SaveFinalProgress();
+            if (Active && activePhone != Phone)
+            {
+                audioSource.Stop();
+                card.gameObject.SetActive(false);
+                mode = Mode.Idle;
+                call = null;
+                runner = null;
+            }
             float now = Time.unscaledTime;
             if (SceneDialogueBlocked)
             {
@@ -332,9 +426,9 @@ namespace BorderRepair.RepairProps
             var npcs = ClinicNpcRuntime.Current;
             bool callerTalking = mode == Mode.Talking && linesShown > 0 && !linePlayer
                 && now - lineAt < Mathf.Min(lineHold - .4f, lineText.Length / 34f + .3f);
-            var feed = npcs != null && !ringing ? npcs.Portrait(call.caller, callerTalking) : null;
+            var feed = npcs != null ? npcs.Portrait(call.caller, callerTalking, connected: !ringing) : null;
             portrait.texture = feed;
-            // While ringing (and on hang-up) the feed is a blank with a flicker, the way the reference terminals boot.
+            // A live link flickers until connected. Stored contact photos are visible from the first ring.
             portrait.color = feed == null ? new Color(1f, .62f, .16f, ringing && Mathf.Repeat(now * 7, 1) < .5f ? .10f : .04f)
                 : ending ? new Color(1f, .93f, .82f, Mathf.Clamp01(1 - (now - modeAt) / .6f)) : new Color(1f, .93f, .82f, 1);
         }
@@ -348,30 +442,55 @@ namespace BorderRepair.RepairProps
             var state = TwoNightRun.Current;
             if (state == null || clinic == null || !clinic.Initialized) return;
             float now = Time.unscaledTime;
-            if (now - lastHangup < 20f) return;
+            if (now - lastHangup < 20f || now < nextCallCheck) return;
+            nextCallCheck = now + .25f;
             // Nothing rings during the guided first order; the calls it held back come in once it is over.
             if (ClinicTutorialRuntime.Current != null && ClinicTutorialRuntime.Current.Running) return;
+            // Nor while Morita is expected or in the room; they ring once he has left.
+            if (MoritaArrival.HoldsCalls) return;
             // Let the player finish the page. Eligible calls will ring after the reader closes.
             if (RepairBenchV2Runtime.Current?.Manual?.ReaderOpen == true) return;
-            // Calls ring in file order: the first whose trigger holds and has not played this run.
-            foreach (var c in Calls)
-                if (!string.IsNullOrWhiteSpace(c.trigger) && !played.Contains(c.id) && DialogueCondition.Evaluate(c.trigger, new World(this, now)) && Begin(c.id)) return;
+            var pending = state.Phone.pending;
+            var next = NextCall(state, now - sceneStart);
+            if (next != null) Begin(next.id);
+            else if (!string.IsNullOrEmpty(pending) && string.IsNullOrEmpty(state.Phone.pending)) SaveFinalProgress();
+        }
+
+        public static Call NextCall(TwoNightState state, float elapsed)
+        {
+            if (state == null || BetweenNights(state)) return null;
+            var phone = state.Phone;
+            if (!string.IsNullOrEmpty(phone.pending))
+            {
+                var pending = Find(phone.pending);
+                if (pending != null && !phone.completed.Contains(pending.id)) return pending;
+                ClearPending(phone);
+            }
+            var world = new World(state, null, elapsed);
+            foreach (var candidate in Calls)
+                if (!string.IsNullOrWhiteSpace(candidate.trigger) && !phone.completed.Contains(candidate.id)
+                    && DialogueCondition.Evaluate(candidate.trigger, world)) return candidate;
+            return null;
         }
 
         /// <summary>The live night as conditions see it.</summary>
         sealed class World : IDialogueWorld
         {
             readonly ClinicCallRuntime calls;
-            readonly float now;
-            public World(ClinicCallRuntime calls, float now = -1) { this.calls = calls; this.now = now; }
+            readonly TwoNightState state;
+            readonly float elapsed;
+            public World(TwoNightState state, ClinicCallRuntime calls, float elapsed = 0f)
+            { this.state = state; this.calls = calls; this.elapsed = elapsed; }
 
             public bool Has(string kind, string arg)
             {
-                var state = TwoNightRun.Current;
                 switch (kind)
                 {
-                    case "flag": return flags.Contains(arg);
-                    case "played": return played.Contains(arg);
+                    case "flag":
+                        if (arg == "three-night-story") return state != null && state.threeNightStory;
+                        if (arg == "unit07-unsealed") return state != null && state.privateRepair;
+                        return (state?.Phone ?? preview).flags.Contains(arg);
+                    case "played": return (state?.Phone ?? preview).completed.Contains(arg);
                     case "phase": return state != null && state.phase.ToString() == arg;
                     case "delivered":
                         return state != null && state.customerTrades != null
@@ -382,11 +501,10 @@ namespace BorderRepair.RepairProps
 
             public bool TryNumber(string name, out float value)
             {
-                var state = TwoNightRun.Current;
                 value = 0;
                 switch (name)
                 {
-                    case "time": value = (now >= 0 ? now : Time.unscaledTime) - calls.sceneStart; return true;
+                    case "time": value = calls != null ? Time.unscaledTime - calls.sceneStart : elapsed; return true;
                     case "cash": if (state == null) return false; value = state.Cash; return true;
                     case "delivered":
                         if (state == null) return false;

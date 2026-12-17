@@ -278,9 +278,10 @@ namespace BorderRepair.RepairProps
                 Vector2 pointer = RepairInput.PointerPosition;
                 bool free = !RepairInput.PointerOverUI && !Panel.ContainsScreenPoint(pointer);
                 Aligned = Op.Swap.OnPoint(view, pointer);
-                Op.Swap.PlaceTip(Tool,Tool!=null && Gantry.Ready(Tool));
-                ArmReady = Tool != null && Gantry.Ready(Tool);
-                Op.Swap.Drive(view, pointer, RepairInput.LeftHeld, free && RepairInput.LeftPressed);
+                ArmReady = Op.Swap.PlaceTip(Tool, Tool != null && Gantry.Ready(Tool));
+                bool canWork = Op.Swap.Stage >= 2 || (free && !Op.Swap.PatientViewContains(pointer) &&
+                    Time.timeScale > 0 && !ClinicStartScreenRuntime.Blocking && (clinic == null || !clinic.ConsoleOpen));
+                Op.Swap.Drive(view, pointer, canWork && RepairInput.LeftHeld, free && canWork && RepairInput.LeftPressed);
                 Working = Op.Manual;
                 return;
             }

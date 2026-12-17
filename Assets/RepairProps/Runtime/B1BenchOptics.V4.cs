@@ -74,7 +74,7 @@ namespace BorderRepair.RepairProps
             float height = width * .36f;
             var glass = Finish("Dark LCD glass", new Color(.04f, .075f, .025f));
             Box(socket, "Display glass", Vector3.zero, new Vector3(width, height, .002f), glass);
-            var screen = new GameObject("Meter LCD", typeof(RectTransform), typeof(Canvas), typeof(Text));
+            var screen = new GameObject("Meter LCD", typeof(RectTransform), typeof(Canvas), typeof(global::BorderRepair.LocalizedText));
             var rect = (RectTransform)screen.transform;
             rect.SetParent(socket, false);
             rect.localPosition = Vector3.back * .0014f;

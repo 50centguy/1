@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using BorderRepair.RepairProps;
 using BorderRepair.RepairProps.Dialogue;
+using BorderRepair.TwoNight;
 using NUnit.Framework;
 using UnityEngine;
 using static BorderRepair.RepairProps.RepairPropStoryText;
@@ -23,6 +24,188 @@ namespace BorderRepair.RepairProps.Tests
         }
 
         [SetUp] public void Fresh() => Reload();
+
+        [Category("BerthStory"), TestCase(0), TestCase(1)]
+        public void ResumeHarukaReply_DoesNotApplyChoiceTwice(int reply)
+        {
+            var call = Load<CallFile>("calls").calls.Single(c => c.id == "patrol-receiver");
+            var world = new FakeWorld();
+            int writes = 0;
+            var first = new DialogueRunner(call, world, (_, __) => writes++);
+            while (!first.AwaitingChoice) Assert.IsTrue(first.Advance());
+            int savedLine = first.Index;
+            var selected = first.Choose(reply);
+            Assert.NotNull(selected);
+            int committedWrites = writes;
+            var resumed = new DialogueRunner(call, world, (_, __) => writes++);
+            Assert.IsTrue(resumed.Restore(savedLine, true, first.ReplyTarget));
+            Assert.IsTrue(resumed.Advance());
+            Assert.AreEqual(selected.next, resumed.Line.id);
+            Assert.AreEqual(committedWrites, writes);
+            var unanswered = new DialogueRunner(call, world, (_, __) => Assert.Fail("Restore reapplied a line effect"));
+            Assert.IsTrue(unanswered.Restore(savedLine, false, null));
+            Assert.AreEqual(2, unanswered.Choices.Count);
+        }
+
+        [Test, Category("BerthStory")]
+        public void CareCall_AvailableAfterTheLastDelivery()
+        {
+            var call = Load<CallFile>("calls").calls.Single(c => c.id == "care-omamori");
+            Assert.IsTrue(DialogueCondition.Evaluate(call.trigger, new FakeWorld("flag:three-night-story", "phase:Night1Ledger", "delivered:omamori")));
+            Assert.IsFalse(DialogueCondition.Evaluate(call.trigger, new FakeWorld("phase:Night1Ledger")));
+        }
+
+        [Category("BerthStory"), TestCase(true), TestCase(false)]
+        public void FinalLedger_DrainsMissedCallsInOrder(bool told)
+        {
+            var state = new TwoNightState { threeNightStory = true, night = 3, phase = TwoNightPhase.Night3Ended };
+            foreach (string kind in new[] { "receiver", "power", "omamori" })
+                state.customerTrades.Add(new ClinicCustomerTrade { caseId = "repair-prop-" + kind, state = ClinicTradeState.Delivered });
+            var order = new List<string> { "rent-n1", "dealer-intro", "patrol-receiver", "care-omamori", "rent-n2" };
+            if (!told) order.Add("rin-night2-callback");
+            order.Add("rent-n3");
+            order.Add("rin-final-12b");
+            foreach (string id in order)
+            {
+                Assert.AreEqual(id, ClinicCallRuntime.NextCall(state, 0)?.id);
+                if (id == "patrol-receiver" && told) state.Phone.flags.Add("told-haruka");
+                state.Phone.completed.Add(id);
+                state = JsonUtility.FromJson<TwoNightState>(JsonUtility.ToJson(state));
+            }
+            Assert.IsNull(ClinicCallRuntime.NextCall(state, 100));
+        }
+
+        [Test, Category("BerthStory")]
+        public void OldCheckpoint_ContinuesWithItsSecondNightLandlord()
+        {
+            var state = JsonUtility.FromJson<TwoNightState>(
+                "{\"version\":2,\"night\":2,\"phase\":6,\"customerTrades\":[{\"caseId\":\"repair-prop-omamori\",\"state\":3}]}");
+            Assert.IsNull(ClinicCallRuntime.NextCall(state, 8));
+            Assert.AreEqual("rent-n2", ClinicCallRuntime.NextCall(state, 9)?.id);
+            state.Phone.completed.Add("rent-n2");
+            Assert.IsNull(ClinicCallRuntime.NextCall(state, 1000));
+        }
+
+        [Category("BerthStory"), TestCase("removed-call"), TestCase("rent-n1")]
+        public void BrokenPending_LeavesRemainingCallsAvailable(string pending)
+        {
+            var state = new TwoNightState { phase = TwoNightPhase.Night2Open, night = 2 };
+            state.Phone.completed.Add("rent-n1");
+            state.Phone.pending = pending;
+            state.Phone.line = 999;
+            state.Phone.replied = true;
+            state.Phone.replyTarget = "obsolete";
+            Assert.AreEqual("rent-n2", ClinicCallRuntime.NextCall(state, 9)?.id);
+            Assert.IsNull(state.Phone.pending);
+            Assert.AreEqual(0, state.Phone.line);
+            Assert.IsFalse(state.Phone.replied);
+            Assert.IsNull(state.Phone.replyTarget);
+        }
+
+        [Test, Category("BerthStory")]
+        public void NightEnd_KeepsThePendingQuestionForContinue()
+        {
+            var state = new TwoNightState { threeNightStory = true, phase = TwoNightPhase.Night2Ended, night = 2 };
+            state.Phone.pending = "patrol-receiver";
+            state.Phone.line = 2;
+            Assert.IsNull(ClinicCallRuntime.NextCall(state, 100));
+            var resumed = JsonUtility.FromJson<TwoNightState>(JsonUtility.ToJson(state));
+            Assert.IsTrue(TwoNightRun.BeginNight3(resumed));
+            Assert.AreEqual("patrol-receiver", ClinicCallRuntime.NextCall(resumed, 0)?.id);
+            Assert.AreEqual(2, resumed.Phone.line);
+        }
+
+        [Category("BerthStory"), TestCase("removed-label"), TestCase("end")]
+        public void InvalidSavedReply_ReopensTheAuthoredQuestion(string target)
+        {
+            var call = Calls.Single(c => c.id == "patrol-receiver");
+            var world = new FakeWorld("flag:told-haruka");
+            var runner = new DialogueRunner(call, world, (flag, on) => {
+                if (on) world.facts.Add("flag:" + flag); else world.facts.Remove("flag:" + flag);
+            });
+            Assert.IsFalse(runner.Restore(call.lines.Length, true, target));
+            Assert.IsTrue(runner.Restore(1, true, target));
+            Assert.IsFalse(runner.HasReply);
+            Assert.IsTrue(runner.AwaitingChoice);
+            runner.Choose(1);
+            Assert.IsFalse(world.facts.Contains("flag:told-haruka"));
+            Assert.IsTrue(runner.Advance());
+            Assert.AreEqual("silent", runner.Line.id);
+        }
+
+        [Test, Category("BerthStory")]
+        public void NumberKeyBelongsToReplyBeforeAndAfterItsUpdate()
+        {
+            var runner = new DialogueRunner(Branching(), new FakeWorld(), null);
+            while (!runner.AwaitingChoice) Assert.IsTrue(runner.Advance());
+            Assert.IsTrue(runner.ClaimsNumberKeys(45));
+            Assert.NotNull(runner.Choose(0, 45));
+            Assert.IsFalse(runner.AwaitingChoice);
+            Assert.IsTrue(runner.ClaimsNumberKeys(45));
+            Assert.IsFalse(runner.ClaimsNumberKeys(46));
+        }
+
+        [Test, Category("BerthStory")]
+        public void FinalReplyAndCompletion_RoundTripWithoutSettlingAgain()
+        {
+            string original = TwoNightSave.OverrideDirectory;
+            string directory = Path.Combine(Path.GetTempPath(), "BerthPhone-" + System.Guid.NewGuid().ToString("N"));
+            TwoNightSave.OverrideDirectory = directory;
+            try
+            {
+                var state = new TwoNightState { threeNightStory = true, unifiedClinic = true, clinicOrigin = ClinicOrigin.Berth04,
+                    night = 1, phase = TwoNightPhase.Night1Counter, startingCash = 2000, rent = 1200, rentDueNight = 3,
+                    customerQueueCount = 1, supplyRulesVersion = 1, supplies = new ClinicSupplyState() };
+                const string receiver = "repair-prop-receiver";
+                Assert.IsTrue(TwoNightRun.ReceiveCustomer(state, receiver, 0, 75, 0));
+                state.ActiveTrade.noPartUsed = true;
+                Assert.IsTrue(TwoNightRun.CompleteCustomerRepair(state, true, receiver));
+                Assert.IsTrue(TwoNightRun.DeliverCustomer(state, receiver));
+                Assert.IsTrue(TwoNightRun.ConfirmLedger(state));
+                Assert.IsTrue(TwoNightRun.FinishIncident(state));
+                Assert.IsTrue(TwoNightRun.RegisterUnit07(state, new Unit07SafeState { seated = true, clamped = true,
+                    powerOff = true, rotorsStopped = true, trayStowed = true, robotUpright = true }, out var why), why);
+                Assert.IsTrue(TwoNightRun.BeginNight2(state));
+                Assert.IsTrue(TwoNightRun.FinishNight2(state, true));
+                Assert.IsTrue(TwoNightRun.BeginNight3(state));
+                const string cartridge = TwoNightRun.CartridgeCaseId;
+                Assert.IsTrue(TwoNightRun.ReceiveCustomer(state, cartridge, 0, 0, 0));
+                state.ActiveTrade.noPartUsed = true;
+                Assert.IsTrue(TwoNightRun.CompleteCustomerRepair(state, true, cartridge));
+                Assert.IsTrue(TwoNightRun.PrepareCartridgeDelivery(state, false));
+                Assert.IsTrue(TwoNightRun.DeliverCustomer(state, cartridge));
+                Assert.IsTrue(TwoNightRun.SettleThirdNight(state));
+                var receipts = state.transactions.Select(t => (t.id, t.amount)).ToArray();
+
+                state.Phone.pending = "patrol-receiver";
+                state.Phone.line = 2;
+                state.Phone.replied = true;
+                state.Phone.replyTarget = "told";
+                state.Phone.flags.Add("told-haruka");
+                Assert.IsTrue(ClinicCallRuntime.SaveAtFinalLedger(state, out why), why);
+                var read = TwoNightSave.Read();
+                Assert.AreEqual(SaveStatus.Ok, read.status, read.message);
+                state = read.state;
+                var resumedCall = ClinicCallRuntime.NextCall(state, 0);
+                Assert.AreEqual("patrol-receiver", resumedCall.id);
+                var runner = new DialogueRunner(resumedCall, new FakeWorld(), (_, __) => Assert.Fail("Repeated a reply"));
+                Assert.IsTrue(runner.Restore(state.Phone.line - 1, state.Phone.replied, state.Phone.replyTarget));
+                Assert.IsTrue(runner.Advance());
+                Assert.AreEqual("told", runner.Line.id);
+                state.Phone.completed.Add(resumedCall.id);
+                state.Phone.pending = null;
+                Assert.IsTrue(ClinicCallRuntime.SaveAtFinalLedger(state, out why), why);
+                var final = TwoNightSave.Read().state;
+                Assert.Contains("told-haruka", final.Phone.flags);
+                Assert.Contains("patrol-receiver", final.Phone.completed);
+                CollectionAssert.AreEqual(receipts, final.transactions.Select(t => (t.id, t.amount)).ToArray());
+            }
+            finally
+            {
+                TwoNightSave.OverrideDirectory = original;
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
+        }
 
         // ---- conditions ----
 
@@ -129,7 +312,7 @@ namespace BorderRepair.RepairProps.Tests
 
         // ---- shipped files ----
 
-        [Test]
+        [Test, Category("BerthStory")]
         public void ShippedFiles_HaveNoErrors()
         {
             var errors = DialogueValidator.Check(new CallFile { calls = Calls.ToArray() }, Load<AssistantFile>("assistant"), Load<PropFile>("props"), ClinicNpcRuntime.Names)
@@ -174,8 +357,8 @@ namespace BorderRepair.RepairProps.Tests
             return w;
         }
 
-        [Test]
-        public void Triggers_MatchTheOldSchedule()
+        [Test, Category("BerthStory")]
+        public void Triggers_RespectLegacyWindowsAndStoryPriority()
         {
             Assert.IsFalse(Rings("rent-n1", Night("Night1Counter", 25, 0)), "rent-n1 needs more than 25 s");
             Assert.IsTrue(Rings("rent-n1", Night("Night1Counter", 25.1f, 0)));
@@ -195,7 +378,8 @@ namespace BorderRepair.RepairProps.Tests
             Assert.IsFalse(Rings("rent-n2", Night("Night2Open", 8, 0)));
             Assert.IsTrue(Rings("rent-n2", Night("Night2Open", 8.1f, 0)));
             Assert.IsFalse(Rings("rent-n2", Night("Night1Counter", 99, 0)));
-            CollectionAssert.AreEqual(new[] { "rent-n1", "dealer-intro", "patrol-receiver", "care-omamori", "dealer-cartridge", "rent-n2" },
+            CollectionAssert.AreEqual(new[] { "rent-n1", "dealer-intro", "patrol-receiver", "care-omamori", "dealer-cartridge", "rent-n2",
+                "rin-night2-callback", "rent-n3", "rin-final-12b" },
                 Calls.Select(c => c.id).ToArray(), "file order is ring priority, as the old if-chain was");
         }
     }

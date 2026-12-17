@@ -205,7 +205,7 @@ namespace BorderRepair.RepairProps
         void FollowDeskOrder()
         {
             var session = clinic.Station?.Session;
-            var order = clinic.State?.phase == TwoNightPhase.Night1Counter ? session?.CurrentCase : null;
+            var order = clinic.State?.CustomerCounterOpen == true ? session?.CurrentCase : null;
             if (order != null && clinic.HasPendingCase && clinic.State.ActiveTrade != null && !session.IsLastCase)
                 order = session.Shift.cases[session.CaseIndex + 1];
             if (deskOrderChecked && order == paperCase) return;

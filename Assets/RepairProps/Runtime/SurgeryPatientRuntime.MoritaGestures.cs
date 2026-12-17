@@ -50,7 +50,7 @@ namespace BorderRepair.RepairProps
 
         // Solve in world space against the moving right forearm. The painted mesh extends
         // beyond the imported left wrist pivot; the contact point is on the fingers.
-        void PlaceLeftKnuckles(Vector3 goal, float weight)
+        void PlaceLeftKnuckles(Vector3 goal, float weight, bool followElbow = false)
         {
             if (weight <= 0) return;
             var upper = bones[Bone.LeftUpperArm];
@@ -66,6 +66,11 @@ namespace BorderRepair.RepairProps
             float along = (arm * arm - forearm * forearm + distance * distance) / (2 * distance);
             var hips = bones[Bone.Hips];
             Vector3 pole = Vector3.ProjectOnPlane(-hips.right - hips.up * .60f + hips.forward * .12f, direction).normalized;
+            if (followElbow)
+            {
+                var currentBend = Vector3.ProjectOnPlane(lower.position - upper.position, direction);
+                if (currentBend.sqrMagnitude > .000001f) pole = currentBend.normalized;
+            }
             Vector3 elbow = upper.position + direction * along + pole * Mathf.Sqrt(Mathf.Max(0, arm * arm - along * along));
             upper.rotation = Quaternion.FromToRotation(lower.position - upper.position, elbow - upper.position) * upper.rotation;
             lower.rotation = Quaternion.FromToRotation(hand.TransformPoint(Vector3.down * .075f) - lower.position,

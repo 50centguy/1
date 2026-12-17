@@ -32,8 +32,12 @@ namespace BorderRepair.RepairProps
         static Vector3 V(BinaryReader r) => new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
         static string Name(BinaryReader r) => Encoding.UTF8.GetString(r.ReadBytes(r.ReadInt32()));
 
-        public void Load()
+        const string BearingCarrier = "Lower bearing carrier datum";
+        Quaternion bearingMount;
+
+        public void Load(Quaternion fittedElbow)
         {
+            bearingMount = Quaternion.FromToRotation(Vector3.right, fittedElbow * Vector3.right);
             var asset = Resources.Load<TextAsset>("MoritaSwap/MoritaV15");
             using var r = new BinaryReader(new MemoryStream(asset.bytes, false));
             if (r.ReadInt32() != 15) throw new InvalidDataException("Morita service asset version");
@@ -69,6 +73,8 @@ namespace BorderRepair.RepairProps
                 var tris = new int[indices]; Buffer.BlockCopy(r.ReadBytes(indices * 4), 0, tris, 0, indices * 4);
                 if (track.node.name == "Chest | fixed shoulder socket" && mat.name == "Morita | indigo twill and ochre topstitch")
                     FitSocketFacing(pos, normal, uv);
+                if (track.partName == BearingCarrier)
+                    FitBearingMount(pos, normal);
                 var mesh = new Mesh { name = track.node.name + " " + mat.name, indexFormat = count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16,
                     vertices = pos, normals = normal, uv = uv, triangles = tris };
                 mesh.RecalculateBounds();
@@ -178,6 +184,44 @@ namespace BorderRepair.RepairProps
             return track.node.TransformPoint(track.localBounds.center);
         }
         Transform upperFrame,chestFrame;
+        // The casting is rigid in the upper-arm frame. Cant the journal to the supported
+        // forearm and keep the two upper mounting feet at their original bolt locations.
+        void FitBearingMount(Vector3[] vertices, Vector3[] normals)
+        {
+            const float journalTop = .0165f, footBase = .023f;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 p = vertices[i];
+                if (p.y >= footBase) continue;
+                if (p.y <= journalTop)
+                {
+                    vertices[i] = bearingMount * p;
+                    normals[i] = bearingMount * normals[i];
+                    continue;
+                }
+                // Bridge the tilted bearing and the flat foot with straight webs.
+                float t = Mathf.InverseLerp(journalTop, footBase, p.y);
+                var lower = bearingMount * new Vector3(p.x, journalTop, p.z);
+                var upper = new Vector3(p.x, footBase, p.z);
+                vertices[i] = Vector3.Lerp(lower, upper, t);
+                Vector3 dx = Vector3.Lerp(bearingMount * Vector3.right, Vector3.right, t);
+                Vector3 dy = (upper - lower) / (footBase - journalTop);
+                Vector3 dz = Vector3.Lerp(bearingMount * Vector3.forward, Vector3.forward, t);
+                var n = normals[i];
+                normals[i] = (n.x * Vector3.Cross(dy, dz) + n.y * Vector3.Cross(dz, dx) + n.z * Vector3.Cross(dx, dy)).normalized;
+            }
+        }
+
+        // Character poses may include wrist roll and lateral elbow motion. A pinned
+        // joint has one degree of freedom, about the mounted transverse journal.
+        public void AlignHinge()
+        {
+            var posed = transform.parent.localRotation;
+            var relative = Quaternion.Inverse(bearingMount) * posed;
+            var bend = new Quaternion(relative.x, 0f, 0f, relative.w).normalized;
+            transform.localRotation = Quaternion.Inverse(posed) * bearingMount * bend;
+        }
+
         public void BindUpper(Transform upper,Transform elbow)
         {
             upperFrame=new GameObject("Morita • shoulder to fixed elbow bearing").transform;
@@ -189,7 +233,7 @@ namespace BorderRepair.RepairProps
             chestFrame.localScale=transform.localScale;
             names["Chest | fixed shoulder socket"].node.SetParent(chestFrame,false);
             names["Arm"].node.SetParent(upperFrame,false);
-            names["Lower bearing carrier datum"].node.SetParent(upperFrame,false);
+            names[BearingCarrier].node.SetParent(upperFrame,false);
         }
         public Transform Part(string part) => names.TryGetValue(part,out var track)?track.node:null;
         Transform rack;
@@ -236,6 +280,8 @@ namespace BorderRepair.RepairProps
         {
             if(rack==null && SurgeryTableV2Runtime.Current?.Table!=null)BuildRack();
             int f = Mathf.Clamp(Mathf.FloorToInt(frame) - 1, 0, frames-1), next = Mathf.Min(frames-1, f+1);
+            // Pivot about the seated pin, even after the loose shaft moves onto the tray.
+            Vector3 bearing = transform.position; // Exported at the actual elbow flexion axis.
             foreach (var t in tracks)
             {
                 float time = frame; string name = t.partName;
@@ -252,6 +298,21 @@ namespace BorderRepair.RepairProps
                 bool spare = name.StartsWith("Used /", StringComparison.Ordinal);
                 bool tool = name == MoritaSwapProcedure.Tool;
                 bool old = name == MoritaSwapProcedure.Old || name == "BatteryPlug" || name == "BatteryLead_Seated" || name == "Locked red lens" || name == "Isolated lens";
+                if (old && stage == 6)
+                {
+                    // Let the wrist sag against the spindle, then lift it back to neutral.
+                    float sag = Mathf.SmoothStep(0, 1, progress / MoritaSwapProcedure.PinBinds) *
+                        (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(MoritaSwapProcedure.PinBinds, MoritaSwapProcedure.PinFree, progress)));
+                    float down = Vector3.Dot(Vector3.Cross(transform.right, -transform.up), Vector3.down);
+                    t.node.RotateAround(bearing, transform.right, 4f * sag * Mathf.Sign(down));
+                }
+                if (spare && !tool && stage == 8 && time >= 122f)
+                {
+                    // The inner ear carries the weight until the second hole lines up.
+                    float hang = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(122f, 110f + 23f * MoritaSwapProcedure.EarHangs, time)) *
+                        (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(MoritaSwapProcedure.EarHangs, MoritaSwapProcedure.HolesAligned, progress)));
+                    t.node.RotateAround(bearing - transform.right * .018f * transform.lossyScale.x, transform.forward, 9f * hang);
+                }
                 bool screw1=name=="CoverScrew_01",screw2=name=="CoverScrew_02",lid=name=="ServiceCover",shaft=name=="Elbow drive spindle - withdraw outboard";
                 var tray=SurgeryTableV2Runtime.Current?.Tray;
                 if(tray!=null && (screw1 || screw2 || lid || shaft))

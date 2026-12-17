@@ -30,6 +30,7 @@ namespace BorderRepair.RepairProps.UI.Tests
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            MoritaArrival.Enabled = false;   // the orders follow each other at once
             yield return scene.SetUp();
             phone = Clinic.gameObject.AddComponent<ManualTestPhonePlayer>();
             expectReader = false;
@@ -47,7 +48,11 @@ namespace BorderRepair.RepairProps.UI.Tests
         }
 
         [UnityTearDown]
-        public IEnumerator TearDown() => scene.TearDown();
+        public IEnumerator TearDown()
+        {
+            MoritaArrival.Enabled = true;
+            yield return scene.TearDown();
+        }
 
         [UnityTest, Timeout(360000)]
         public IEnumerator Cartridge_ReadOnlyVerificationAndHandoff() => Exercise(RepairPropKind.Cartridge, "MC", "Mc");

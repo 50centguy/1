@@ -134,6 +134,7 @@ namespace BorderRepair.RepairProps
         {
             if (!Running || resolving || command == null) return null;
             if (command.kind == PropCommandKind.Inspect || command.kind == PropCommandKind.Pose) return null;
+            if (flow.IsolatingForPaint && (command.id == "power.off" || command.id == "fixture.disconnect")) return null;
             var next = Next(flow);
             if (next == null || Family(next.id) == Family(command.id)) return null;
             return "教学中：先完成这一步——" + next.label + "。";
@@ -146,7 +147,7 @@ namespace BorderRepair.RepairProps
             if (clinic == null) clinic = FindFirstObjectByType<UnifiedClinicDirector>();
             var state = TwoNightRun.Current;
             bool ready = clinic != null && clinic.Initialized && state != null && !ClinicStartScreenRuntime.Blocking
-                && !SurgeryCloseupRuntime.B1Open;
+                && !SurgeryCloseupRuntime.B1Open && !(clinic.HandlingWorkItem && !clinic.Carrying);
             // A delivery is talked through at the very bottom, and has nothing to teach: the card waits until it is over.
             bool delivering = ready && clinic.Counter != null && clinic.Counter.DeliveryDialogueActive;
             talking = ready && !delivering && clinic.Counter != null && clinic.Counter.DialogueVisible;
@@ -268,7 +269,8 @@ namespace BorderRepair.RepairProps
                     return next.id == "module.install.new" ? "把新买的小板装上去：" + press + "。"
                         : next.id == "module.install.old" ? "这块没坏，装回去：" + press + "。" : "找到了，是这块小板。把它拆下来：" + press + "。";
                 case "install": return "按拆的相反顺序装回去：" + press + "。";
-                case "complete": return "复测全部通过，原件也都还在。" + press + "，确认交付。";
+                case "complete": return RepairPropWorkspaceLayout.SendToPaintBooth != null
+                    ? RepairPropWorkflowStatus.OptionalPaintHint : "复测全部通过，原件也都还在。" + press + "，确认交付。";
                 default: return "下一步：" + press + "。";
             }
         }
@@ -330,7 +332,7 @@ namespace BorderRepair.RepairProps
 
         Text Label(Transform parent, int size, Color color, TextAnchor anchor)
         {
-            var text = Rect("Label", parent).gameObject.AddComponent<Text>();
+            var text = Rect("Label", parent).gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             text.font = font; text.fontSize = size; text.color = color; text.alignment = anchor; text.raycastTarget = false; text.supportRichText = false;
             text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;
             return text;

@@ -48,12 +48,16 @@ namespace BorderRepair.RepairProps.Cosmetics
         bool SafeToMove => CurrentOrder && owner.Flow.GetState("power") == 0 &&
             owner.Flow.GetState("fixture") == 0 && owner.Flow.IsAssembled && !clinic.Station.InputLocked;
 
-        public bool CanTakeFromBench => isActiveAndEnabled && Phase == TransferPhase.Bench && SafeToMove &&
-            workshop != null && workshop.Turntable != null && !owner.IsVR && clinic.ConsoleOpen &&
-            !clinic.Carrying && !clinic.Station.BenchInputOccupied && !clinic.Counter.DialogueVisible &&
-            clinic.Station.Inspector.isActiveAndEnabled && clinic.Station.Inspector.InteractionEnabled &&
+        bool PickupReady => isActiveAndEnabled && Phase == TransferPhase.Bench && CurrentOrder && !clinic.Station.InputLocked &&
+            (SafeToMove || owner.Flow.CanIsolateForPaint) && Time.timeScale > 0 &&
+            workshop != null && workshop.Turntable != null && !owner.IsVR && clinic.InspectionOnBench &&
+            !clinic.HandlingWorkItem && !clinic.Station.BenchInputOccupied && !clinic.Counter.DialogueVisible &&
+            (clinic.ConsoleOpen ? clinic.Station.Inspector.isActiveAndEnabled && clinic.Station.Inspector.InteractionEnabled :
+                clinic.CanAimAtWorkSurface) &&
             owner.Flow.transform.parent == clinic.Station.Inspector.ItemAnchor &&
             owner.Flow.GetComponent<RepairPropBenchPresentation>()?.IsAnimating != true;
+
+        public bool CanTakeFromBench => PickupReady && (clinic.ConsoleOpen || clinic.AimingAtWorkpiece());
 
         void Awake()
         {
@@ -61,6 +65,19 @@ namespace BorderRepair.RepairProps.Cosmetics
             if (owner == null || owner.IsVR || gameObject.scene.path != RepairBenchV2Runtime.PlayableClinicPath ||
                 UnityEngine.XR.XRSettings.isDeviceActive) { enabled = false; return; }
             Bind();
+        }
+
+        // While this booth is live, the bench has no appearance editor: its tab and paint can send the item here.
+        void OnEnable() => RepairPropWorkspaceLayout.SendToPaintBooth = SendFromBench;
+
+        string SendFromBench()
+        {
+            if (Phase != TransferPhase.Bench || TakeFromBench()) return null;
+            var flow = owner != null ? owner.Flow : null;
+            if (flow == null) return "请先把物件放到维修台。";
+            if (flow.GetState("power") != 0 || flow.GetState("fixture") != 0) return "喷涂前请关机并拔下测试连接。";
+            if (!flow.IsAssembled) return "复装外壳后才能拿去喷涂台。";
+            return "等手上的操作完成，再拿去喷涂台。";
         }
 
         void Bind()
@@ -75,7 +92,9 @@ namespace BorderRepair.RepairProps.Cosmetics
         {
             if (!CanTakeFromBench) return false;
             var current = owner.Flow.gameObject;
+            if (!SafeToMove && !owner.Flow.TryIsolateForPaint()) return false;
             if (!clinic.BeginWorkSurfaceTransfer(current)) return false;
+            clinic.BenchPickupHint = null;
             item = current;
             var presentation = item.GetComponent<RepairPropBenchPresentation>();
             if (presentation != null && presentation.enabled)
@@ -109,6 +128,7 @@ namespace BorderRepair.RepairProps.Cosmetics
             if (!AtBooth || !SafeToMove || owner.Flow.gameObject != item) return false;
             owner.SetMode(CosmeticMode.Off);
             owner.Item.EndStroke();
+            clinic.ShowWorkSurfaceHint(null);
             PaintCamera.enabled = false;
             ResumeCall();
             clinic.SetWorkSurfaceCloseup(false);
@@ -280,6 +300,20 @@ namespace BorderRepair.RepairProps.Cosmetics
             if (Phase == TransferPhase.Bench)
             {
                 if (clinic == null || workshop == null) Bind();
+                if (!clinic) return;
+                bool ready = PickupReady;
+                bool aimed = ready && clinic.AimingAtWorkpiece();
+                string hint = null;
+                if (ready && clinic.ConsoleOpen && owner.Flow.CanIsolateForPaint)
+                {
+                    var finish = owner.Flow.Definition.FindCommand("complete");
+                    if (finish != null && owner.Flow.CanExecute(finish.id, finish.target, finish.tool, out _))
+                        hint = RepairPropWorkflowStatus.OptionalPaintHint;
+                }
+                if (hint == null && aimed)
+                    hint = clinic.ConsoleOpen ? "E  拿起去喷绘" : "E  拿起去喷绘  ·  左键维修";
+                clinic.BenchPickupHint = hint;
+                if (aimed && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) TakeFromBench();
                 return;
             }
             if (!CurrentOrder || owner.Flow.gameObject != item || workshop == null || workshop.Turntable == null)
@@ -295,6 +329,14 @@ namespace BorderRepair.RepairProps.Cosmetics
                     : (aimed ? "E  放到喷涂转台" : outboundHint);
                 clinic.ShowWorkSurfaceHint(hint);
                 if (aimed && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) TryPlace();
+                return;
+            }
+            bool canLift = SafeToMove && PaintCamera != null && !owner.BoothPanelBlocksPickup &&
+                clinic.AimingAtWorkpiece(PaintCamera);
+            clinic.ShowWorkSurfaceHint(canLift ? "E  拿起并带回维修台" : null);
+            if (canLift && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+            {
+                TakeFromBooth();
                 return;
             }
             if (RepairInput.RightPressed) rotating = !RepairInput.PointerOverUI;
@@ -342,9 +384,11 @@ namespace BorderRepair.RepairProps.Cosmetics
 
         void OnDisable()
         {
+            if (clinic) clinic.BenchPickupHint = null;
             if(brushRaised && workshop!=null) workshop.PoseAirbrush(null,null);
             brushRaised=false;
             Finish(true);
+            if (RepairPropWorkspaceLayout.SendToPaintBooth == (Func<string>)SendFromBench) RepairPropWorkspaceLayout.SendToPaintBooth = null;
         }
         void OnDestroy()
         {

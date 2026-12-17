@@ -17,7 +17,7 @@ namespace BorderRepair.TwoNight
 
     /// <summary>
     /// 两晚切片的检查点：Application.persistentDataPath/TwoNightSlice/checkpoint.json（JsonUtility）。
-    /// 只在第一晚结束、七号安全停靠时写。写入先写临时文件再替换，写失败返回可读原因。
+    /// 旧档保留第一晚检查点，新 B1 存在每晚结束。写入先写临时文件再替换，写失败返回可读原因。
     /// 读取时核对版本、阶段、账目（id 唯一、现金 = 初始 + 账目之和）和安全状态，任何一项不对都当损坏处理，不抛异常。
     /// 测试用 OverrideDirectory 换目录，不碰玩家的真存档；“重新开始”只删这一个文件。
     /// </summary>
@@ -35,13 +35,13 @@ namespace BorderRepair.TwoNight
         {
             message = null;
             if (s == null) { message = "没有可保存的进度。"; return false; }
-            if (s.phase != TwoNightPhase.Night1Ended) { message = "只能在第一晚结束时保存。"; return false; }
+            if (CheckpointNight(s) == 0) { message = "只能在本晚结束时保存。"; return false; }
             if (s.unit07 == null || !s.unit07.IsSafe) { message = "七号还没安全停靠，不能保存：" + (s.unit07 != null ? s.unit07.WhyUnsafe() : "状态未知") + "。"; return false; }
             var problems = Validate(s);
             if (problems.Count > 0) { message = "Checkpoint is inconsistent: " + string.Join("; ", problems); return false; }
             try
             {
-                s.version = TwoNightState.CurrentVersion;
+                s.version = s.threeNightStory ? TwoNightState.CurrentVersion : TwoNightState.LegacyVersion;
                 s.savedAtUtc = DateTime.UtcNow.ToString("o");
                 System.IO.Directory.CreateDirectory(Directory);
                 var tmp = FilePath + ".tmp";
@@ -81,11 +81,16 @@ namespace BorderRepair.TwoNight
             {
                 // Explicit migration: old checkpoints had free prototype parts, never purchased stock.
                 s.legacyFreeSupplies = true;
-                s.version = TwoNightState.CurrentVersion;
+                s.version = TwoNightState.LegacyVersion;
             }
-            if (s.version != TwoNightState.CurrentVersion)
+            if (s.version != TwoNightState.LegacyVersion && s.version != TwoNightState.CurrentVersion)
                 return new SaveLoadResult { status = SaveStatus.VersionMismatch, message = $"存档版本 {s.version} 与当前版本 {TwoNightState.CurrentVersion} 不一致。" };
-            if (!s.communicatorAmountsRecorded)
+            if (s.threeNightStory != (s.version == TwoNightState.CurrentVersion))
+                return new SaveLoadResult { status = SaveStatus.Corrupt, message = "剧情标记与存档版本不一致。" };
+            if (s.thirdNightTrade != null && string.IsNullOrEmpty(s.thirdNightTrade.caseId) &&
+                !s.thirdNightTrade.thirdNight && s.thirdNightTrade.state == ClinicTradeState.AwaitingReceive)
+                s.thirdNightTrade = null;
+            if (!s.communicatorAmountsRecorded && !s.threeNightStory)
             {
                 // Original version-1 saves used the fixed 400 / 100 settlement.
                 s.communicatorIncome = 400;
@@ -101,11 +106,84 @@ namespace BorderRepair.TwoNight
             return new SaveLoadResult { status = SaveStatus.Ok, state = s, message = "存档正常。" };
         }
 
+        static int CheckpointNight(TwoNightState s)
+        {
+            if (s.phase == TwoNightPhase.Night1Ended) return 1;
+            if (s.threeNightStory && s.phase == TwoNightPhase.Night2Ended) return 2;
+            if (s.threeNightStory && s.phase == TwoNightPhase.Night3Ended) return 3;
+            return 0;
+        }
+
+        static int AuditStory(TwoNightState s, List<string> problems)
+        {
+            if (!s.unifiedClinic || s.legacyFreeSupplies || !s.communicatorAmountsRecorded ||
+                s.customerTrades == null || s.customerTrades.Count == 0 ||
+                s.customerTrades.Exists(t => t == null || t.thirdNight || t.caseId == TwoNightRun.CartridgeCaseId))
+                problems.Add("Invalid first-night story history");
+
+            int previousNight = 1;
+            foreach (var entry in s.transactions)
+            {
+                if (entry == null) continue;
+                if (entry.night < previousNight || entry.night > s.night) problems.Add("Invalid ledger chronology");
+                previousNight = entry.night;
+            }
+
+            if ((s.night == 1 && s.privateRepair) || s.unit07Repaired != s.privateRepair)
+                problems.Add("Invalid Unit 07 outcome");
+            int extra = 0;
+            if (s.night >= 2)
+            {
+                int amount = s.privateRepair ? -TwoNightRun.PrivateRepairCost : -TwoNightRun.CompliantReturnCost;
+                RequireEntry(s, TwoNightRun.Unit07BranchId, 2, amount, problems);
+                extra++;
+            }
+            if (s.night != 3)
+            {
+                if (s.thirdNightTrade != null || s.cartridgeQuotePrepared || s.formattedCartridge || s.paidRent) problems.Add("Premature third-night outcome");
+                return extra;
+            }
+
+            var trade = s.thirdNightTrade;
+            int quote = TwoNightRun.CartridgeQuote(s.formattedCartridge);
+            if (trade == null || !trade.thirdNight || trade.caseId != TwoNightRun.CartridgeCaseId || trade.queueIndex != 0 ||
+                trade.state != ClinicTradeState.Delivered || trade.returnedUnpaid ||
+                trade.decision != BorderRepair.Data.RepairDecision.Repair || !s.cartridgeQuotePrepared ||
+                trade.income != quote || trade.partsCost != 0)
+                problems.Add("Invalid cartridge delivery");
+            else
+            {
+                RequireEntry(s, trade.IncomeId, 3, trade.income, problems);
+                RequireEntry(s, trade.PartsId, 3, -trade.partsCost, problems);
+                extra += 2;
+            }
+            if (s.paidRent)
+            {
+                RequireEntry(s, TwoNightRun.RentReceiptId, 3, -s.rent, problems);
+                var last = s.transactions.Count > 0 ? s.transactions[s.transactions.Count - 1] : null;
+                if (last?.id != TwoNightRun.RentReceiptId) problems.Add("Rent must close the ledger");
+                extra++;
+            }
+            else
+            {
+                long balance = s.startingCash;
+                foreach (var t in s.transactions) if (t != null) balance += t.amount;
+                if (balance >= s.rent) problems.Add("Affordable rent left unpaid");
+            }
+            return extra;
+        }
+
+        static void RequireEntry(TwoNightState s, string id, int night, int amount, List<string> problems)
+        {
+            var entry = s.transactions.Find(t => t != null && t.id == id);
+            if (entry == null || entry.night != night || entry.amount != amount) problems.Add("Receipt mismatch: " + id);
+        }
+
         static List<string> Validate(TwoNightState s)
         {
             var p = new List<string>();
-            if (s.phase != TwoNightPhase.Night1Ended) p.Add("阶段不是第一晚结束（" + s.phase + "）");
-            if (s.night != 1) p.Add("夜数不是 1");
+            int checkpointNight = CheckpointNight(s);
+            if (checkpointNight == 0 || s.night != checkpointNight) p.Add("阶段与夜数不匹配");
             if (s.transactions == null) { p.Add("没有账目"); return p; }
             var ids = new HashSet<string>();
             foreach (var t in s.transactions)
@@ -115,7 +193,15 @@ namespace BorderRepair.TwoNight
             bool trackedQueue = s.unifiedClinic && s.customerTrades != null && s.customerTrades.Count > 0;
             bool firstReturned = trackedQueue && s.customerTrades[0] != null && s.customerTrades[0].returnedUnpaid;
             int expectedEntries = trackedQueue ? s.customerTrades.FindAll(t => t != null && !t.returnedUnpaid).Count * 2 : 2;
+            if (s.threeNightStory) expectedEntries += AuditStory(s, p);
             if (s.supplies?.receipts != null) expectedEntries += s.supplies.receipts.Count;
+            var inhaler = s.transactions.Find(t => t != null && t.id == TwoNightRun.MoritaInhalerReceipt);
+            if (inhaler != null)
+            {
+                expectedEntries++;
+                if (!s.unifiedClinic || inhaler.night != 1 || inhaler.amount != TwoNightRun.MoritaInhalerPrice)
+                    p.Add("Invalid Morita inhaler receipt");
+            }
             bool firstSettlementInvalid = firstReturned ?
                 income != null || parts != null || s.communicatorIncome != 0 || s.communicatorPartsCost != 0 :
                 income == null || parts == null || income.amount != s.communicatorIncome || parts.amount != -s.communicatorPartsCost ||
@@ -128,7 +214,7 @@ namespace BorderRepair.TwoNight
             if (s.startingCash < 0 || cash < 0 || cash > int.MaxValue) p.Add("Invalid cash total");
             if (!s.communicatorSettled || firstSettlementInvalid) p.Add("通讯器结单记录不完整");
             if (!s.ledgerConfirmed || !s.unit07IncidentShown || !s.unit07Registered) p.Add("第一晚流程记录不完整");
-            if (s.unit07Repaired) p.Add("七号在第一晚不可能已修好");
+            if (!s.threeNightStory && s.unit07Repaired) p.Add("七号在第一晚不可能已修好");
             if (s.unit07WorkOrderId != TwoNightRun.Unit07WorkOrderId) p.Add("Invalid internal work order");
             if (s.unifiedClinic && (s.communicatorTrade != ClinicTradeState.Delivered || string.IsNullOrEmpty(s.communicatorCaseId)))
                 p.Add("Customer item has not been delivered");

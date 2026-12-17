@@ -33,6 +33,19 @@ namespace BorderRepair.RepairProps
             ApplyRoot(previewCorner, runtimeHost.Find(CornerName));
         }
 
+        internal void ApplyPegboardToRuntime(Transform bench)
+        {
+            string path = SurfaceName + "/" + B1PegboardLayout.KitPath;
+            var saved = previewBench ? previewBench.Find(path) : null;
+            var live = bench.Find(path);
+            if (saved && live && saved.Find(B1PegboardLayout.RootName))
+            {
+                live.SetLocalPositionAndRotation(saved.localPosition,saved.localRotation);
+                live.localScale = saved.localScale;
+                ApplyChildren(saved,live);
+            }
+        }
+
         static void ApplyRoot(Transform source, Transform target)
         {
             target.SetPositionAndRotation(source.position, source.rotation);

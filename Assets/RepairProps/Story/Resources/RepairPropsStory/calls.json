@@ -5,7 +5,7 @@
       "caller": "Kasumi",
       "name": "美代子",
       "title": "房东",
-      "trigger": "phase:Night1Counter & time>25",
+      "trigger": "(phase:Night1Counter & time>25) | (flag:three-night-story & !phase:Night1Counter)",
       "lines": [
         {
           "player": false,
@@ -30,7 +30,7 @@
       "caller": "Gen",
       "name": "Frankie",
       "title": "岸壁ジャンク商会",
-      "trigger": "phase:Night1Counter & played:rent-n1 & (delivered>=1 | time>150)",
+      "trigger": "(phase:Night1Counter | flag:three-night-story) & played:rent-n1 & (delivered>=1 | time>150)",
       "lines": [
         {
           "player": false,
@@ -55,7 +55,7 @@
       "caller": "Rin",
       "name": "小遥",
       "title": "三号管廊 · 夜班巡检",
-      "trigger": "phase:Night1Counter & delivered:receiver",
+      "trigger": "(phase:Night1Counter | flag:three-night-story) & delivered:receiver",
       "lines": [
         {
           "player": false,
@@ -72,6 +72,7 @@
             },
             {
               "text": "机器修好了。",
+              "set": "!told-haruka",
               "next": "silent"
             }
           ]
@@ -102,7 +103,7 @@
       "caller": "Tobi",
       "name": "真由美",
       "title": "街区照护站 · 夜班护工",
-      "trigger": "phase:Night1Counter & delivered:omamori",
+      "trigger": "(phase:Night1Counter | flag:three-night-story) & delivered:omamori",
       "lines": [
         {
           "player": false,
@@ -119,6 +120,7 @@
             },
             {
               "text": "御守也修好了。",
+              "set": "!asked-mayumi",
               "next": "quiet"
             }
           ]
@@ -182,11 +184,11 @@
       "caller": "Kasumi",
       "name": "美代子",
       "title": "房东",
-      "trigger": "phase:Night2Open & time>8",
+      "trigger": "(phase:Night2Open & time>8) | (flag:three-night-story & (phase:Night3Open | phase:Night3Ledger | phase:Night3Ended))",
       "lines": [
         {
           "player": false,
-          "text": "账我看了，还差四百。"
+          "text": "账我看了，房租还差 {rentShortfall}。"
         },
         {
           "player": false,
@@ -199,6 +201,58 @@
         {
           "player": false,
           "text": "明晚打烊前一千二。挂了。"
+        }
+      ]
+    },
+    {
+      "id": "rin-night2-callback",
+      "caller": "Rin",
+      "name": "小遥",
+      "title": "三号管廊 · 夜班巡检",
+      "trigger": "flag:three-night-story & played:patrol-receiver & !flag:told-haruka & played:rent-n2",
+      "lines": [
+        {
+          "player": false,
+          "text": "昨晚十一点十七分，我自己听到了。是新机器吧。没事，跟你说一声。挂了。"
+        }
+      ]
+    },
+    {
+      "id": "rent-n3",
+      "caller": "Kasumi",
+      "name": "美代子",
+      "title": "房东",
+      "trigger": "flag:three-night-story & ((phase:Night3Open & time>6) | phase:Night3Ledger | phase:Night3Ended)",
+      "lines": [
+        {
+          "player": false,
+          "text": "今晚到期。十二点前，把钱放柜台。"
+        },
+        {
+          "player": false,
+          "text": "七号的封条，巡查已经记下了。这回你自己去解释。",
+          "when": "flag:unit07-unsealed"
+        }
+      ]
+    },
+    {
+      "id": "rin-final-12b",
+      "caller": "Rin",
+      "name": "小遥",
+      "title": "三号管廊 · 夜班巡检",
+      "trigger": "flag:three-night-story & played:rent-n3",
+      "lines": [
+        {
+          "player": false,
+          "text": "看到公告了。今天起没有 12-B 了。"
+        },
+        {
+          "player": true,
+          "text": "嗯。"
+        },
+        {
+          "player": false,
+          "text": "以后十一点十七分大概只有杂音了。不过我今晚还是会过去走一趟。"
         }
       ]
     }

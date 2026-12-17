@@ -20,12 +20,13 @@ namespace BorderRepair.RepairProps
     //   operation holds him: SurgeryProcedureRuntime). While secured his right forearm carries a clickable surgery site
     //   (it opens the close-up surgery view). His right forearm is a detailed cyber arm on a body-side socket
     //   (SurgeryCyberArm), so the operation can take it apart part by part.
-    // Begin() starts it (the "-" key in the editor / development builds); visual only, no colliders, nothing saved.
+    // MoritaArrival brings him to the door after the first order (BeginAtDoor). Begin() starts him inside the room (the
+    // "-" key in the editor / development builds); visual only, no colliders, nothing saved.
     [AddComponentMenu("")]
     public sealed partial class SurgeryPatientRuntime : MonoBehaviour
     {
         public const string ScenePath = RepairBenchV2Runtime.ScenePath;
-        public enum Phase { Idle, WalkIn, WaitClear, TurnAround, SitDown, SwingIn, LieBack, AwaitStraps, Secured, SitUp, SwingOut, StandUp, WalkOut, TapLockedWrist, TryLightArm }
+        public enum Phase { Idle, WalkIn, WaitClear, TurnAround, SitDown, SwingIn, LieBack, AwaitStraps, Secured, SitUp, SwingOut, StandUp, WalkOut, TapLockedWrist, TryLightArm, AtDoor, ComeIn }
 
         public static SurgeryPatientRuntime Current { get; private set; }
 
@@ -71,12 +72,15 @@ namespace BorderRepair.RepairProps
         public bool Busy => phase != Phase.Idle;
         /// <summary>What the player should do for the patient now (null when nothing).</summary>
         public string Hint => SurgeryCloseupRuntime.Current != null && SurgeryCloseupRuntime.Current.Active ? null   // the close-up has its own guide
+            : phase == Phase.AtDoor ? DoorHint
             : phase == Phase.WaitClear ? "森田在床边等着：先解开三条束带"
+            : phase == Phase.AwaitStraps && Table?.FittedChair != null ? PreparationHint
             : phase == Phase.AwaitStraps ? "森田已躺好：扣上三条束带 (" + (Table != null ? Table.StrapsClosed : 0) + "/3)"
             : phase == Phase.Secured && SurgeryProcedureRuntime.Current != null ? SurgeryProcedureRuntime.Current.Hint : null;
         /// <summary>True while something (the operation) must keep the patient on the table even with the straps open.</summary>
         public static Func<bool> HoldOnTable;
-        bool Held => HoldOnTable != null && HoldOnTable();
+        bool Held => HoldOnTable != null && HoldOnTable() ||
+            visiting && SurgeryProcedureRuntime.Current != null && !SurgeryProcedureRuntime.Current.Complete;
         /// <summary>The detachable right forearm + hand (the leased cyber arm, or its replacement once fitted).</summary>
         public Transform CyberArm { get; private set; }
         /// <summary>0 open .. 1 a fist: the fitted cyber hand's fingers (the locked arm's are frozen half-closed).</summary>
@@ -113,18 +117,29 @@ namespace BorderRepair.RepairProps
         void Awake() => Current = this;
 
         /// <summary>Brings the patient in. False while one is already on the way, or without the V2 table.</summary>
-        public bool Begin()
+        public bool Begin() => Bring(false);
+
+        bool Bring(bool fromStreet)
         {
             if (Busy || Table == null || Table.Table == null) return false;
             // A fresh patient each time: the last one may have left with a replaced arm.
             if (patient != null) { Destroy(patient); bones.Clear(); }
+            if (Table.FittedChair != null) Table.SetOccupiedRecline(1);
             Build();
+            ResetPreparation();
             patient.SetActive(true);
+            visiting = fromStreet;
+            Answered = HoldAtBedside = false; DoorHint = null; doorTime = 0;
             path.Clear();
-            path.AddRange(InPath);
-            path.Add(StandPoint());
-            walkFacing = (InPath[1] - InPath[0]).normalized;
-            SetPose(StandingAt(InPath[0], walkFacing));
+            if (fromStreet) path.Add(DoorPoint);
+            else
+            {
+                path.AddRange(InPath);
+                path.Add(StandPoint());
+            }
+            var start = fromStreet ? StreetPoint : InPath[0];
+            walkFacing = ((fromStreet ? DoorPoint : InPath[1]) - start).normalized;
+            SetPose(StandingAt(start, walkFacing));
             Enter(Phase.WalkIn);
             return true;
         }
@@ -132,13 +147,21 @@ namespace BorderRepair.RepairProps
         /// <summary>Gets the patient up and out (also happens when every strap is opened again after securing).</summary>
         public bool Release()
         {
-            if ((phase != Phase.AwaitStraps && phase != Phase.Secured) || Held) return false;
+            if (Table.FittedChair != null && (phase != Phase.Secured || SurgeryProcedureRuntime.Current?.Complete != true)) return false;
+            if ((phase != Phase.AwaitStraps && phase != Phase.Secured) || Held ||
+                (Table.FittedChair != null && Table.StrapsClosed > 0)) return false;
             Enter(Phase.SitUp);
             return true;
         }
 
         void Enter(Phase next)
         {
+            if (next == Phase.SitUp)
+            {
+                bones[Bone.Spine].localPosition = spineRest;
+                bones[Bone.Chest].localPosition = chestRest;
+                SetExpression(0, 0);
+            }
             from = Capture();
             phase = next;
             phaseTime = 0;
@@ -150,15 +173,20 @@ namespace BorderRepair.RepairProps
 
         void Update()
         {
-            // No debug gate: until the night flow can send a patient in, this is the only way to one, and the F1 sheet lists it in every build.
-            if (!ClinicStartScreenRuntime.Blocking && Keyboard.current != null && Keyboard.current.minusKey.wasPressedThisFrame && !BorderRepair.FirstOrder.FirstOrderInput.TextInputFocused) Begin();
+            // Play-test shortcut; in the game he comes to the door by himself (MoritaArrival).
+            if (Debug.isDebugBuild && !ClinicStartScreenRuntime.Blocking && Keyboard.current != null && Keyboard.current.minusKey.wasPressedThisFrame && !BorderRepair.FirstOrder.FirstOrderInput.TextInputFocused) Begin();
             ShowHint();
             if (phase == Phase.Idle || patient == null || Table == null) return;
             phaseTime += Time.deltaTime;
             FadeNearCamera();
             switch (phase)
             {
-                case Phase.WalkIn: if (Walk()) Enter(Table.StrapsClosed > 0 ? Phase.WaitClear : Phase.TurnAround); break;
+                case Phase.WalkIn: if (Walk()) Enter(visiting ? Phase.AtDoor : Table.StrapsClosed > 0 ? Phase.WaitClear : Phase.TurnAround); break;
+                case Phase.AtDoor: WaitAtDoor(); break;
+                case Phase.ComeIn:
+                    if (phaseTime < .4f) Blend(StandingAt(DoorPoint, Vector3.forward), .4f);
+                    else if (Walk()) Enter(Table.StrapsClosed > 0 ? Phase.WaitClear : Phase.TurnAround);
+                    break;
                 case Phase.WaitClear:
                     Blend(StandingAt(StandPoint(), -SideDir), .7f);
                     if (Table.StrapsClosed == 0) Enter(Phase.TurnAround);
@@ -173,16 +201,40 @@ namespace BorderRepair.RepairProps
                     break;
                 case Phase.SitDown: if (Blend(SitEdge(), 1.2f)) Enter(Phase.SwingIn); break;
                 case Phase.SwingIn: if (Blend(LongSit(), 1.6f)) Enter(Phase.LieBack); break;
-                case Phase.LieBack: if (Blend(Lying(), 1.5f)) Enter(Phase.AwaitStraps); break;
+                case Phase.LieBack:
+                    if (Table.FittedChair != null)
+                    {
+                        float t = Mathf.Clamp01(phaseTime / 3.9f);
+                        Table.SetOccupiedRecline(1 - t);
+                        SetPose(FittedPose(1 - t));
+                        if (t >= 1) Enter(Phase.AwaitStraps);
+                    }
+                    else if (Blend(Lying(), 1.5f)) Enter(Phase.AwaitStraps);
+                    break;
                 case Phase.AwaitStraps:
-                    SetPose(Lying());
+                    if (Table.FittedChair != null) { PrepareAtBedside(); break; }
+                    BreatheOnTable();
                     if (Table.StrapCount > 0 && Table.StrapsClosed == Table.StrapCount) Enter(Phase.Secured);
                     break;
                 case Phase.Secured:
-                    SetPose(Lying());
-                    if (wasSecured && Table.StrapsClosed == 0 && !Held) Enter(Phase.SitUp);
+                    if (Table.FittedChair != null) PoseAtBedside();
+                    else BreatheOnTable();
+                    if (wasSecured && Table.StrapsClosed == 0 && !Held &&
+                        (!UsedInhaler || (SurgeryProcedureRuntime.Current?.Complete == true && SurgeryCloseupRuntime.Current?.Active != true)))
+                    {
+                        Enter(Phase.SitUp);
+                    }
                     break;
-                case Phase.SitUp: if (Blend(LongSit(), 1.4f)) Enter(Phase.SwingOut); break;
+                case Phase.SitUp:
+                    if (Table.FittedChair != null)
+                    {
+                        float t = Mathf.Clamp01(phaseTime / 3.9f);
+                        Table.SetOccupiedRecline(t);
+                        SetPose(FittedPose(t));
+                        if (t >= 1) Enter(Phase.SwingOut);
+                    }
+                    else if (Blend(LongSit(), 1.4f)) Enter(Phase.SwingOut);
+                    break;
                 case Phase.SwingOut:
                     if (Blend(SitEdge(), 1.4f))
                     {
@@ -195,15 +247,16 @@ namespace BorderRepair.RepairProps
                     if (phaseTime >= 4.65f) Enter(Phase.StandUp);
                     break;
                 case Phase.StandUp:
-                    if (Blend(StandingAt(StandPoint(), SideDir), 1.0f))
+                    if (Blend(StandingAt(StandPoint(), SideDir), 1.0f) && !HoldAtBedside)
                     {
                         path.Clear();
                         for (int i = InPath.Length - 1; i >= 0; i--) path.Add(InPath[i]);
+                        if (visiting) path.Add(StreetPoint);
                         Enter(Phase.WalkOut);
                     }
                     break;
                 case Phase.WalkOut:
-                    if (Walk()) { patient.SetActive(false); Enter(Phase.Idle); }
+                    if (Walk()) { patient.SetActive(false); visiting = false; Enter(Phase.Idle); }
                     break;
             }
         }
@@ -228,7 +281,7 @@ namespace BorderRepair.RepairProps
                 var label = (RectTransform)new GameObject("Text", typeof(RectTransform)).transform;
                 label.SetParent(hintTag, false);
                 label.anchorMin = Vector2.zero; label.anchorMax = Vector2.one; label.offsetMin = new Vector2(12, 2); label.offsetMax = new Vector2(-12, -2);
-                hintText = label.gameObject.AddComponent<Text>();
+                hintText = label.gameObject.AddComponent<global::BorderRepair.LocalizedText>();
                 hintText.font = RepairPropCyberStyle.UiFontOr(BorderRepair.UI.UIFontProvider.GetCjkFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf")));
                 hintText.fontSize = 15; hintText.color = RepairPropCyberStyle.Hot; hintText.alignment = TextAnchor.MiddleCenter; hintText.raycastTarget = false;
                 hintText.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -244,7 +297,8 @@ namespace BorderRepair.RepairProps
             var view = Camera.main;
             if (view == null) return;
             var d = bones[Bone.Hips].position - view.transform.position; d.y = 0;
-            bool near = d.magnitude < .45f;
+            bool bedsidePose = Table.FittedChair != null && (phase == Phase.AwaitStraps || phase == Phase.Secured);
+            bool near = d.magnitude < .45f && !bedsidePose;
             foreach (var r in patient.GetComponentsInChildren<Renderer>()) if (r.enabled == near) r.enabled = !near;
         }
 
@@ -269,6 +323,7 @@ namespace BorderRepair.RepairProps
         // Sitting up on the table, legs straight along it toward the foot end.
         Pose LongSit()
         {
+            if (Table.FittedChair != null) return FittedPose(1);
             var p = new Pose { hips = Along(HipsAlong, 0, SurgeryTableV2Runtime.PadTop + SeatLift), facing = Quaternion.LookRotation(-Table.HeadDir, Vector3.up) };
             p.Set(Bone.LeftUpperLeg, -86).Set(Bone.RightUpperLeg, -86).Set(Bone.Spine, -4).Set(Bone.Chest, -4);
             return Arms(p, -18, -10, 14);
@@ -276,8 +331,19 @@ namespace BorderRepair.RepairProps
 
         // Lying on the pads: body up along the table's head direction, chest facing the ceiling; the spine bends with
         // the back section and the neck with the head cushion, whatever the table's pose is right now.
+        Pose FittedPose(float seated)
+        {
+            var chair = Table.FittedChair;
+            var p = new Pose { hips = chair.HipPosition(seated),
+                facing = chair.transform.rotation * chair.JointRotation(Bone.Hips, seated) };
+            foreach (var b in bones.Keys)
+                if (b != Bone.Hips) p.euler[b] = chair.JointRotation(b, seated).eulerAngles;
+            return p;
+        }
+
         Pose Lying()
         {
+            if (Table.FittedChair != null) return FittedPose(Table.PoseAmount);
             // Lifted by the torso's half depth so the back rests on the pads.
             var p = new Pose { hips = Along(HipsAlong, 0, SurgeryTableV2Runtime.PadTop + LieLift), facing = Quaternion.LookRotation(Vector3.up, Table.HeadDir) };
             float back = Table.BackAngle, head = Table.HeadAngle - Table.BackAngle;
@@ -316,7 +382,7 @@ namespace BorderRepair.RepairProps
             {
                 from.euler.TryGetValue(b, out var a);
                 target.euler.TryGetValue(b, out var c);
-                pose.euler[b] = Vector3.Lerp(a, c, e);
+                pose.euler[b] = Table.FittedChair != null ? Quaternion.Slerp(Quaternion.Euler(a), Quaternion.Euler(c), e).eulerAngles : Vector3.Lerp(a, c, e);
             }
             SetPose(pose);
             return t >= 1;

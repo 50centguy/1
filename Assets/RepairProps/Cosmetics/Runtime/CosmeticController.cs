@@ -36,6 +36,8 @@ namespace BorderRepair.RepairProps.Cosmetics
                 Clinic.ConsoleOpen && !Clinic.Station.InputLocked && Clinic.Station.CanClaimBench(this) &&
                 (IsVR ? VrGate!=null&&VrGate() : Clinic.Station.Inspector.isActiveAndEnabled && Clinic.Station.Inspector.InteractionEnabled));
         CosmeticPanel desktopPanel;
+        internal bool BoothPanelBlocksPickup => desktopPanel != null &&
+            (desktopPanel.Confirming || desktopPanel.BlocksPointer(RepairInput.PointerPosition));
         bool oldTint,oldScan,claimed;
         float nextStamp;
         bool heldPreviously;

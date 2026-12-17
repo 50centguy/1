@@ -13,6 +13,7 @@ namespace BorderRepair.RepairProps
     // executes commands or decides that a test passed; readiness always comes from RepairPropFlow.CanExecute.
     public static class RepairPropWorkflowStatus
     {
+        public const string OptionalPaintHint = "复测通过。对准维修件按 E 可拿去喷涂，也可直接确认交付。";
         public static readonly string[] PhaseLabels = { "接收", "初测", "拆解", "更换", "复装", "复测", "交付" };
         static readonly string[] DisassemblyIds = { "remove.", "cover.remove", "isolate", "harness.release", "tray.remove", "module.remove.old" };
         static readonly string[] ReassemblyIds = { "module.install.new", "install.", "tray.install", "harness.connect", "supply.connect", "cover.install" };
@@ -153,8 +154,9 @@ namespace BorderRepair.RepairProps
                 default:
                     if (flow.Completed) return "复测已通过，原件已验证。到交件台交付。";
                     var complete = d.FindCommand("complete");
-                    return flow.CanExecute(complete.id, complete.target, complete.tool, out string why)
-                        ? "全部复测通过，可在整件操作中确认交付。" : why;
+                    if (!flow.CanExecute(complete.id, complete.target, complete.tool, out string why)) return why;
+                    return RepairPropWorkspaceLayout.SendToPaintBooth != null
+                        ? OptionalPaintHint : "全部复测通过，可在整件操作中确认交付。";
             }
         }
 
@@ -193,7 +195,8 @@ namespace BorderRepair.RepairProps
                 }
                 default:
                     var complete = d.FindCommand("complete");
-                    return Ready(complete) ? complete : null;
+                    if (Ready(complete)) return complete;
+                    return flow.CanIsolateForPaint ? Setup("fixture.connect", "power.on").FirstOrDefault() : null;
             }
         }
 

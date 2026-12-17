@@ -30,7 +30,14 @@ namespace BorderRepair.RepairProps
         public static bool CompactOffered { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void ResetCompact() { compact = false; CompactOffered = false; AutoHide = false; Pinned = false; }
+        public static void ResetCompact() { compact = false; CompactOffered = false; AutoHide = false; Pinned = false; SendToPaintBooth = null; }
+
+        /// <summary>
+        /// Set while a paint booth owns appearance editing (the B1 corner booth). The bench then has no editor of its own:
+        /// its appearance tab and the paint can pick the item up for the booth instead. Returns null when the item is on
+        /// its way, otherwise why it can't go yet.
+        /// </summary>
+        public static Func<string> SendToPaintBooth;
         /// <summary>The column on the right tucks away at the screen edge and slides out when the pointer goes there (or
         /// when the step is done on it). Off by default; a game started in the clinic switches it on with the short HUD.</summary>
         public static bool AutoHide;

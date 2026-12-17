@@ -12,8 +12,12 @@ namespace BorderRepair.TwoNight
         Night1Ledger = 2,      // 通讯器有效结单，账本待确认
         Night1Incident = 3,    // 账本已确认：七号端盘失衡演出
         Night1Docking = 4,     // 演出结束：玩家停靠、夹紧、断电、等停稳、登记
-        Night1Ended = 5,       // 已登记并存档：第一晚结束（唯一的存档点）
+        Night1Ended = 5,       // 已登记并存档：第一晚结束
         Night2Open = 6,        // 第二晚开场：可以开始检查七号
+        Night2Ended = 7,
+        Night3Open = 8,
+        Night3Ledger = 9,
+        Night3Ended = 10,
     }
 
     /// <summary>一笔账。id 稳定且唯一：同一笔账只能记一次。金额是整数信用点，正 = 收入，负 = 支出。</summary>
@@ -52,15 +56,28 @@ namespace BorderRepair.TwoNight
         }
     }
 
+    [Serializable]
+    public sealed class ClinicPhoneState
+    {
+        public List<string> flags = new List<string>();
+        public List<string> completed = new List<string>();
+        public string pending;
+        // Zero means the call has only rung. Otherwise this is the displayed line plus one.
+        public int line;
+        public bool replied;
+        public string replyTarget;
+    }
+
     public enum ClinicOrigin { Default, RepairProps, Berth04 }
 
     /// <summary>两晚切片的全部进度（也是存档内容，JsonUtility 序列化）。</summary>
     [Serializable]
     public class TwoNightState
     {
-        public const int CurrentVersion = 2;
+        public const int LegacyVersion = 2;
+        public const int CurrentVersion = 3;
 
-        public int version = CurrentVersion;
+        public int version = LegacyVersion;
         public int night;
         public TwoNightPhase phase;
         public int startingCash;
@@ -83,7 +100,17 @@ namespace BorderRepair.TwoNight
         public ClinicTradeState communicatorTrade;
         public int customerQueueCount = 1;
         public List<ClinicCustomerTrade> customerTrades = new List<ClinicCustomerTrade>();
-        public ClinicCustomerTrade ActiveTrade => customerTrades != null && customerTrades.Count > 0 ? customerTrades[customerTrades.Count - 1] : null;
+        public bool threeNightStory;
+        public bool privateRepair;
+        public bool formattedCartridge;
+        public bool paidRent;
+        public bool cartridgeQuotePrepared;
+        public ClinicCustomerTrade thirdNightTrade;
+
+        public bool ThirdNightOpen => threeNightStory && night == 3 && phase == TwoNightPhase.Night3Open;
+        public bool CustomerCounterOpen => phase == TwoNightPhase.Night1Counter || ThirdNightOpen;
+        public ClinicCustomerTrade ActiveTrade => threeNightStory && night == 3 ? thirdNightTrade :
+            customerTrades != null && customerTrades.Count > 0 ? customerTrades[customerTrades.Count - 1] : null;
         public bool ledgerConfirmed;
 
         public bool unit07IncidentShown;
@@ -91,6 +118,18 @@ namespace BorderRepair.TwoNight
         public string unit07WorkOrderId;
         public bool unit07Repaired;
         public Unit07SafeState unit07 = new Unit07SafeState();
+
+        public ClinicPhoneState phone;
+        public ClinicPhoneState Phone
+        {
+            get
+            {
+                phone ??= new ClinicPhoneState();
+                phone.flags ??= new List<string>();
+                phone.completed ??= new List<string>();
+                return phone;
+            }
+        }
 
         public string savedAtUtc;
 
@@ -104,7 +143,7 @@ namespace BorderRepair.TwoNight
             }
         }
 
-        public int RentShortfall => Mathf.Max(0, rent - Cash);
+        public int RentShortfall => threeNightStory && paidRent ? 0 : Mathf.Max(0, rent - Cash);
         public bool HasTransaction(string id) => transactions.Exists(t => t.id == id);
     }
 
@@ -120,7 +159,8 @@ namespace BorderRepair.TwoNight
         // Repaired without a stocked part (a cleaned or re-crimped contact), so delivery needs no part allocation.
         public bool noPartUsed;
         public BorderRepair.Data.RepairDecision decision;
-        public string IncomeId => queueIndex == 0 ? TwoNightRun.CommunicatorIncomeId : $"N1-CASE-{queueIndex}-{caseId}-INCOME";
-        public string PartsId => queueIndex == 0 ? TwoNightRun.CommunicatorPartsId : $"N1-CASE-{queueIndex}-{caseId}-PARTS";
+        public bool thirdNight;
+        public string IncomeId => thirdNight ? TwoNightRun.CartridgeIncomeId : queueIndex == 0 ? TwoNightRun.CommunicatorIncomeId : $"N1-CASE-{queueIndex}-{caseId}-INCOME";
+        public string PartsId => thirdNight ? TwoNightRun.CartridgePartsId : queueIndex == 0 ? TwoNightRun.CommunicatorPartsId : $"N1-CASE-{queueIndex}-{caseId}-PARTS";
     }
 }

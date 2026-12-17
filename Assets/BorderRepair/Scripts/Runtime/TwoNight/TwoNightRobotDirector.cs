@@ -56,7 +56,7 @@ namespace BorderRepair.TwoNight
         public Transform TrayHomeParent => trayHomeParent;
 
         Text hud, caption, endText;
-        Button registerBtn;
+        Button registerBtn, serviceDepot, serviceHere;
         GameObject endPanel;
         bool completionShown;
         Vector3 trayHomePos; Quaternion trayHomeRot; Transform trayHomeParent;
@@ -163,6 +163,7 @@ namespace BorderRepair.TwoNight
             if (!inspectionRestored)
             {
                 RestoreFailed = true;
+                HideServiceRoutes();
                 flow.enabled = false;
                 SetSliceHud(false);
                 ShowCaption(MenuInBuild ? "安全状态恢复失败。维修已锁定，请返回主菜单重新读取检查点。" : "安全状态恢复失败。维修已锁定，请退出游戏。");
@@ -180,10 +181,78 @@ namespace BorderRepair.TwoNight
             SetSliceHud(true);
             endPanel.SetActive(false);
             if (flow.Rig.FirstPersonEnabled) flow.Rig.Walk(true);
-            ShowCaption("第二晚开店前。先看手册，再开始检查七号。");
-            if (!view.ManualOpen) view.ToggleManual();
+            ShowCaption(s.threeNightStory ? ServiceRoutePrompt : "第二晚开店前。先看手册，再开始检查七号。");
+            if (s.threeNightStory) ShowServiceRoutes();
+            else if (!view.ManualOpen) view.ToggleManual();
             RefreshHud();
             return true;
+        }
+
+        const string ServiceRoutePrompt = "请选择：送原厂代检，或免费拆封并在店内检修。";
+
+        void ShowServiceRoutes()
+        {
+            if (view.ManualOpen) view.ToggleManual();
+            flow.InspectionLockMessage = ServiceRoutePrompt;
+            flow.InspectionLocked = true;
+            input.enabled = false;
+            if (serviceDepot == null)
+            {
+                serviceDepot = TwoNightUi.Button(endPanel.transform, "DepotRepair", "送原厂代检　" + TwoNightUi.Money(TwoNightRun.CompliantReturnCost) + " CR", font,
+                    new Vector2(32, -340), new Vector2(340, 58), () => CloseSecondNight(false));
+                serviceHere = TwoNightUi.Button(endPanel.transform, "BenchRepair", "拆封，在本店检修　" + TwoNightUi.Money(TwoNightRun.PrivateRepairCost) + " CR", font,
+                    new Vector2(404, -340), new Vector2(356, 58), StartPrivateRepair);
+            }
+            serviceDepot.gameObject.SetActive(true);
+            serviceHere.gameObject.SetActive(true);
+            int cash = State.Cash;
+            serviceDepot.interactable = cash >= TwoNightRun.CompliantReturnCost;
+            MenuButton.gameObject.SetActive(false);
+            QuitButton.gameObject.SetActive(false);
+            RetrySaveButton.gameObject.SetActive(false);
+            endText.text = "七号 · 原厂合规封条\n\n送检会收取代检费，七号暂时停用。\n在店内拆封，需要换好轴承并通过复测。巡查会留下记录。";
+            if (!serviceDepot.interactable)
+                endText.text += "\n现金不足，还差 " + TwoNightUi.Money(TwoNightRun.CompliantReturnCost - cash) + " CR";
+            endPanel.SetActive(true);
+        }
+
+        bool ServiceChoiceOpen => !RestoreFailed && EndPanelVisible && serviceHere != null && serviceHere.gameObject.activeSelf;
+
+        void HideServiceRoutes()
+        {
+            if (serviceHere != null) serviceHere.gameObject.SetActive(false);
+            if (serviceDepot != null) serviceDepot.gameObject.SetActive(false);
+        }
+
+        void StartPrivateRepair()
+        {
+            if (!ServiceChoiceOpen || State?.phase != TwoNightPhase.Night2Open || !State.threeNightStory) return;
+            HideServiceRoutes();
+            endPanel.SetActive(false);
+            flow.InspectionLocked = false;
+            input.enabled = true;
+            ShowCaption("第二晚开店前。先看手册，再开始检查七号。");
+            if (!view.ManualOpen) view.ToggleManual();
+        }
+
+        void CloseSecondNight(bool privateRepair)
+        {
+            if (State?.phase != TwoNightPhase.Night2Open || !State.threeNightStory || RestoreFailed) return;
+            if (privateRepair)
+            {
+                if (flow.InspectionLocked || flow.Step != FoStep.Done || !flow.RetestPassed) return;
+            }
+            else if (!ServiceChoiceOpen || !serviceDepot.interactable) return;
+            if (!TwoNightRun.FinishNight2(State, privateRepair))
+            {
+                endText.text = "当前无法登记代检，请核对余额。也可以在本店检修。";
+                return;
+            }
+            input.enabled = false;
+            flow.InspectionLocked = true;
+            HideServiceRoutes();
+            RefreshHud();
+            SaveNow();
         }
 
         void Update()
@@ -195,7 +264,11 @@ namespace BorderRepair.TwoNight
             {
                 completionShown = complete;
                 RefreshHud();
-                if (complete) ShowCaption("七号复测通过，内部维修完成；不计顾客维修收入。");
+                if (complete)
+                {
+                    ShowCaption("七号复测通过，内部维修完成；不计顾客维修收入。");
+                    if (s.threeNightStory) CloseSecondNight(true);
+                }
             }
             bool canRegister = s.phase == TwoNightPhase.Night1Docking && flow.Step == FoStep.InspectLeftEngine && flow.Dock.State == DockState.RotorsStopped && !incident.Playing;
             if (registerBtn.gameObject.activeSelf != canRegister) registerBtn.gameObject.SetActive(canRegister);
@@ -236,7 +309,18 @@ namespace BorderRepair.TwoNight
         {
             bool ok = TwoNightSave.Write(TwoNightRun.Current, out var msg);
             LastSaveMessage = msg;
-            ShowEnd(ok, msg);
+            if (State.phase == TwoNightPhase.Night2Ended)
+            {
+                string work = State.privateRepair ? "七号已复测，原厂封条已拆。" : "原厂代检单已登记，七号停用。";
+                flow.InspectionLockMessage = work;
+                ShowCaption(work);
+                endText.text = "第二晚打烊\n\n" + work + "\n" + (ok ? "第二晚已打烊，继续第三晚。" : msg);
+                RetrySaveButton.gameObject.SetActive(!ok);
+                MenuButton.gameObject.SetActive(ok && MenuInBuild);
+                QuitButton.gameObject.SetActive(true);
+                endPanel.SetActive(true);
+            }
+            else ShowEnd(ok, msg);
         }
 
         void ShowEnd(bool saved, string msg)
@@ -271,6 +355,7 @@ namespace BorderRepair.TwoNight
             bool complete = unifiedClinic && flow.Step == FoStep.Done && flow.RetestPassed;
             string task = s.phase == TwoNightPhase.Night2Open ? (complete ? $"已修：七号内部工单 {s.unit07WorkOrderId}（复测通过）" :
                           $"待修：七号内部工单 {s.unit07WorkOrderId}（未修）") :
+                          s.phase == TwoNightPhase.Night2Ended ? "第二晚打烊" :
                           s.phase == TwoNightPhase.Night1Incident ? "打烊后" :
                           s.phase == TwoNightPhase.Night1Docking ? "让七号停靠、断电，登记内部维修单" : s.phase.ToString();
             hud.text = $"第 {s.night} 晚　现金 <b>{TwoNightUi.Money(s.Cash)}</b>\n房租 {TwoNightUi.Money(s.rent)}（第 {s.rentDueNight} 晚到期）还差 {TwoNightUi.Money(s.RentShortfall)}\n{task}";
@@ -296,7 +381,10 @@ namespace BorderRepair.TwoNight
             MenuButton = TwoNightUi.Button(endPanel.transform, "Menu", "回到主菜单", font, new Vector2(330, -370), new Vector2(200, 46), () => SceneManager.LoadScene(unifiedClinic ? TwoNightScenes.ClinicMenu : TwoNightScenes.Menu), true);
             MenuButton.gameObject.SetActive(MenuInBuild);
             QuitButton = TwoNightUi.Button(endPanel.transform, "Quit", "退出游戏", font, new Vector2(550, -370), new Vector2(200, 46), Application.Quit);
-            RetrySaveButton = TwoNightUi.Button(endPanel.transform, "RetrySave", "再试一次保存", font, new Vector2(30, -370), new Vector2(200, 46), SaveNow);
+            RetrySaveButton = TwoNightUi.Button(endPanel.transform, "RetrySave", "再试一次保存", font, new Vector2(30, -370), new Vector2(200, 46), () =>
+            {
+                if (EndPanelVisible && RetrySaveButton.gameObject.activeSelf) SaveNow();
+            });
             endPanel.SetActive(false);
         }
     }

@@ -26,6 +26,7 @@ namespace BorderRepair.RepairProps.Dialogue
             ("parts-delivered", "配件放到维修台"),
             ("retest-failed", "复测没通过"),
             ("all-done", "今晚的单子都交付了"),
+            ("morita-door", "第一单交付后，森田在门口敲门"),
         };
 
         public static readonly (string key, string what)[] AssistantHints =
@@ -49,7 +50,7 @@ namespace BorderRepair.RepairProps.Dialogue
             var callList = calls?.calls ?? Array.Empty<Call>();
             var callIds = new HashSet<string>(callList.Where(c => c != null && !string.IsNullOrEmpty(c.id)).Select(c => c.id));
             var callerSet = callers != null ? new HashSet<string>(callers) : null;
-            var setFlags = new HashSet<string>();
+            var setFlags = new HashSet<string> { "unit07-unsealed", "three-night-story" };
             var readFlags = new List<(string where, string flag)>();
 
             void Cond(string where, string text, bool required = false)

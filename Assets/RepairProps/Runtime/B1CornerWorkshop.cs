@@ -94,10 +94,22 @@ namespace BorderRepair.RepairProps
                 t.name.StartsWith("End frame ", StringComparison.Ordinal)).ToArray();
             foreach (var part in supports) part.SetParent(paintStation, true);
             var cuttingMat = model.First(r => r.name == "BV2_Mat");
-            var darkMat = new Material(cuttingMat.sharedMaterial) { name = "B1 worn green cutting mat", color = new Color(.70f,.76f,.66f) };
-            owned.Add(darkMat);
-            cuttingMat.sharedMaterial = darkMat;
+            var matPrint = Resources.Load<Texture2D>("B1DeskDressing/B1BlackRepairMat");
+            if (matPrint != null)
+            {
+                var rubber = new Material(cuttingMat.sharedMaterial)
+                {
+                    name = "B1 printed rubber mat",
+                    color = Color.white,
+                    mainTexture = matPrint
+                };
+                owned.Add(rubber);
+                cuttingMat.sharedMaterial = rubber;
+            }
             DressServiceBench(cuttingMat.bounds);
+            DressApprovedDesk();
+            FillServiceWall();
+            DressConcept16();
         }
 
         IEnumerator Start()
@@ -246,8 +258,6 @@ namespace BorderRepair.RepairProps
             Mount(panel,"Graphite punched face",sheet,graphite);
             foreach (float y in new[]{-height*.5f,height*.5f})
                 Box(panel,"Folded pegboard rim",width*.5f,y,-.002f,width,.013f,.012f,steel);
-            Box(panel,"Corner strip housing",.98f,-.020f,-.072f,.82f,.047f,.085f,graphite);
-            Box(panel,"Warm corner strip",.98f,-.045f,-.072f,.76f,.009f,.04f,bulb);
         }
 
         Transform boothShell, airbrush, airbrushDock, hoseSocket;

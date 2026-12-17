@@ -372,7 +372,7 @@ namespace BorderRepair.Art.UnifiedClinic.PS2
         Text Label(Transform parent, string text, float width)
         {
             var rect = Rect("文字", parent);
-            var label = rect.gameObject.AddComponent<Text>();
+            var label = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             label.font = font;
             label.fontSize = 14;
             label.color = Color.white;

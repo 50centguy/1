@@ -25,6 +25,7 @@ namespace BorderRepair.RepairProps
         public RepairPropGesture Gesture { get; private set; }
         /// <summary>Stickers, tags and tape on this item (clinic bench only); null elsewhere.</summary>
         public RepairPropLabels Labels { get; private set; }
+        public RepairPropShowcase Showcase { get; private set; }
         /// <summary>The signal receiver's screen and buttons (receiver only, in play); null otherwise.</summary>
         public ReceiverFace Face { get; private set; }
         public RepairStationController Station => station;
@@ -117,6 +118,7 @@ namespace BorderRepair.RepairProps
                         station.Inspector.CurrentItem.transform.localRotation = Quaternion.LookRotation(towardsBench,Vector3.up) * Quaternion.Euler(60,0,0);
                 }
                 station.Inspector.SetBenchMounted(true,seat);
+                if (gameObject.scene.path == RepairBenchV2Runtime.PlayableClinicPath) RepairPropItemFinish.Apply(flow);
                 ReceiverShellCleaning.Apply(this, clinic);
                 BenchPresentation = gameObject.AddComponent<RepairPropBenchPresentation>();
                 BenchPresentation.Initialize(flow, clinic);
@@ -128,6 +130,8 @@ namespace BorderRepair.RepairProps
                 }
                 Labels = gameObject.AddComponent<RepairPropLabels>();
                 Labels.Initialize(this);
+                Showcase = gameObject.AddComponent<RepairPropShowcase>();
+                Showcase.Initialize(this);
             }
             if (Application.isPlaying && flow.Definition.kind == RepairPropKind.Receiver)
             {

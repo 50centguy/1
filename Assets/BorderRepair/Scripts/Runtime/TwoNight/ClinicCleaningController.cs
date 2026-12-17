@@ -643,7 +643,7 @@ namespace BorderRepair.TwoNight
 
         static Text Label(Transform parent,string name,Font font,Vector2 position,Vector2 size)
         {
-            var obj=new GameObject(name,typeof(RectTransform),typeof(Text)); obj.transform.SetParent(parent,false);
+            var obj=new GameObject(name,typeof(RectTransform),typeof(global::BorderRepair.LocalizedText)); obj.transform.SetParent(parent,false);
             var r=obj.GetComponent<RectTransform>(); r.anchorMin=r.anchorMax=r.pivot=Vector2.zero; r.anchoredPosition=position; r.sizeDelta=size;
             var label=obj.GetComponent<Text>(); label.font=font; label.fontSize=16; label.color=new Color(.92f,.94f,.89f);
             label.raycastTarget=false; label.alignment=TextAnchor.MiddleLeft; return label;

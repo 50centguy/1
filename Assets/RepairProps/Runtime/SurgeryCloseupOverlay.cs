@@ -178,6 +178,9 @@ namespace BorderRepair.RepairProps
             bandTop = 12 + hintHeight + 40;
             Place(hintBand, new Vector2(right / 2, 12), new Vector2(Mathf.Min(right - 40, Mathf.Max(hint.preferredWidth, controls.preferredWidth) + 60), hintHeight + 40));
             Place(controls.rectTransform, new Vector2(right / 2, 20), new Vector2(Mathf.Min(right - 60, 760), 20));
+            // The corner read-outs only where the guide band (as wide as its words, in whichever language) leaves them room.
+            float cornerRight = 22 + Mathf.Max(visorId.preferredWidth, clock.preferredWidth) + 8;
+            visorId.enabled = clock.enabled = (right - hintBand.sizeDelta.x) / 2 > cornerRight;
         }
 
         // One line for the guide band.
@@ -457,7 +460,7 @@ namespace BorderRepair.RepairProps
         {
             var rect = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
             rect.SetParent(root, false);
-            var text = rect.gameObject.AddComponent<Text>();
+            var text = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             text.font = font; text.fontSize = size; text.alignment = anchor; text.color = color; text.raycastTarget = false;
             text.supportRichText = false; text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;
             var shadow = rect.gameObject.AddComponent<Shadow>(); shadow.effectColor = new Color(0, 0, 0, .9f); shadow.effectDistance = new Vector2(1, -1);
@@ -512,7 +515,7 @@ namespace BorderRepair.RepairProps
                 var label = (RectTransform)new GameObject("Text", typeof(RectTransform)).transform;
                 label.SetParent(rect, false);
                 label.anchorMin = Vector2.zero; label.anchorMax = Vector2.one; label.offsetMin = new Vector2(7, 3); label.offsetMax = new Vector2(-7, -3);
-                var t = label.gameObject.AddComponent<Text>(); t.font = font; t.raycastTarget = false; t.supportRichText = false;
+                var t = label.gameObject.AddComponent<global::BorderRepair.LocalizedText>(); t.font = font; t.raycastTarget = false; t.supportRichText = false;
                 label.gameObject.AddComponent<HudTypeOn>().charsPerSecond = 260;
                 var shadow = label.gameObject.AddComponent<Shadow>(); shadow.effectColor = new Color(0, 0, 0, .85f); shadow.effectDistance = new Vector2(1, -1);
                 t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;
@@ -526,7 +529,10 @@ namespace BorderRepair.RepairProps
             tag.rect.pivot = anchor == TextAnchor.UpperLeft ? new Vector2(0, 1) : new Vector2(0, 0);
             var area = root.rect.size;
             float maxX = Mathf.Min(area.x, tagRight > 0 ? tagRight : area.x) - width - 4;
-            tag.rect.anchoredPosition = new Vector2(Mathf.Clamp(at.x, 4, Mathf.Max(4, maxX)), Mathf.Clamp(at.y, 4, area.y - 4));
+            // Between the scan line at the top and the arm bar over the guide band: neither is ever written over.
+            float low = bandTop + 24 + (owner.Panel != null ? owner.Panel.BarHeight : 34) + 4, high = Mathf.Max(low + height, area.y - 64);
+            float y = anchor == TextAnchor.UpperLeft ? Mathf.Clamp(at.y, low + height, high) : Mathf.Clamp(at.y, low, high - height);
+            tag.rect.anchoredPosition = new Vector2(Mathf.Clamp(at.x, 4, Mathf.Max(4, maxX)), y);
             tag.rect.sizeDelta = new Vector2(width, height);
             tag.bg.enabled = framed;
             RepairPropCyberStyle.SetFrame(tag.bg, color * new Color(1, 1, 1, .8f));

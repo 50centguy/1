@@ -153,7 +153,7 @@ namespace BorderRepair.RepairProps
 
         static Text Label(RectTransform parent, Font font, int size, float x, float y, float w, float h, TextAnchor anchor)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            var go = new GameObject("Text", typeof(RectTransform), typeof(global::BorderRepair.LocalizedText));
             go.layer = parent.gameObject.layer;
             var r = (RectTransform)go.transform;
             r.SetParent(parent, false);

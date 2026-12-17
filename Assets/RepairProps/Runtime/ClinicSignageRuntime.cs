@@ -387,7 +387,7 @@ namespace BorderRepair.RepairProps
 
         void Line(RectTransform content, string value, Font font, int size, Color color, float x, float y, float widthFraction, TextAnchor anchor, float lineSpacing = 1f)
         {
-            var text = new GameObject("Text", typeof(RectTransform)).AddComponent<Text>();
+            var text = new GameObject("Text", typeof(RectTransform)).AddComponent<global::BorderRepair.LocalizedText>();
             text.transform.SetParent(content, false);
             var r = text.rectTransform;
             float w = content.rect.width * widthFraction;

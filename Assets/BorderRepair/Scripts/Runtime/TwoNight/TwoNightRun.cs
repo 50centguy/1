@@ -10,6 +10,16 @@ namespace BorderRepair.TwoNight
         public const string CommunicatorPartsId = "N1-COMM-PARTS";
         public const string Unit07WorkOrderId = "WO-U07-N1";
 
+        public const string CartridgeCaseId = "repair-prop-cartridge";
+        public const string CartridgeIncomeId = "N3-CARTRIDGE-INCOME";
+        public const string CartridgePartsId = "N3-CARTRIDGE-PARTS";
+        public const string Unit07BranchId = "N2-U07-SETTLEMENT";
+        public const string RentReceiptId = "N3-RENT";
+        public const int PrivateRepairCost = 0;
+        public const int CompliantReturnCost = 80;
+        public const int CartridgeServiceFee = 350;
+        public static int CartridgeQuote(bool format) => format ? 2 * CartridgeServiceFee : CartridgeServiceFee;
+
         /// <summary>当前进程里的进度（场景之间传递用；新进程从存档恢复）。</summary>
         public static TwoNightState Current { get; private set; }
 
@@ -51,18 +61,26 @@ namespace BorderRepair.TwoNight
 
         public static bool CompleteCommunicatorRepair(TwoNightState s, bool correct, string caseId)
         {
-            return s != null && s.ActiveTrade != null && s.ActiveTrade.queueIndex == 0 && CompleteCustomerRepair(s, correct, caseId);
+            return s != null && s.ActiveTrade != null && !s.ActiveTrade.thirdNight && s.ActiveTrade.queueIndex == 0 && CompleteCustomerRepair(s, correct, caseId);
         }
 
         public static bool DeliverCommunicator(TwoNightState s, string caseId, TwoNightEconomy eco)
         {
-            return s != null && s.ActiveTrade != null && s.ActiveTrade.queueIndex == 0 && DeliverCustomer(s, caseId);
+            return s != null && s.ActiveTrade != null && !s.ActiveTrade.thirdNight && s.ActiveTrade.queueIndex == 0 && DeliverCustomer(s, caseId);
         }
 
         public static bool ReceiveCustomer(TwoNightState s, string caseId, int index, int income, int partsCost)
         {
+            if (s != null && s.ThirdNightOpen)
+            {
+                if (!s.unifiedClinic || caseId != CartridgeCaseId || index != 0 || s.thirdNightTrade != null ||
+                    income < 0 || partsCost != 0) return false;
+                s.thirdNightTrade = new ClinicCustomerTrade { caseId = caseId, queueIndex = 0, thirdNight = true,
+                    income = CartridgeQuote(false), state = ClinicTradeState.InRepair };
+                return true;
+            }
             if (s == null || !s.unifiedClinic || s.phase != TwoNightPhase.Night1Counter ||
-                string.IsNullOrEmpty(caseId) || income < 0 || partsCost < 0 || s.customerTrades == null ||
+                (s.threeNightStory && caseId == CartridgeCaseId) || string.IsNullOrEmpty(caseId) || income < 0 || partsCost < 0 || s.customerTrades == null ||
                 index != s.customerTrades.Count || index >= s.customerQueueCount ||
                 s.customerTrades.Exists(t => t.caseId == caseId) ||
                 (s.ActiveTrade != null && s.ActiveTrade.state != ClinicTradeState.Delivered)) return false;
@@ -77,33 +95,39 @@ namespace BorderRepair.TwoNight
 
         public static bool CompleteCustomerDecision(TwoNightState s, bool correct, string caseId, BorderRepair.Data.RepairDecision decision)
         {
-            if (s == null || !s.unifiedClinic || s.phase != TwoNightPhase.Night1Counter || !correct ||
+            if (s == null || !s.unifiedClinic || !s.CustomerCounterOpen || !correct ||
+                (s.ThirdNightOpen && decision != BorderRepair.Data.RepairDecision.Repair) ||
                 s.ActiveTrade == null || s.ActiveTrade.caseId != caseId || s.ActiveTrade.state != ClinicTradeState.InRepair ||
                 (decision != BorderRepair.Data.RepairDecision.Repair && decision != BorderRepair.Data.RepairDecision.Refuse &&
                  decision != BorderRepair.Data.RepairDecision.RecommendReplacement)) return false;
             var trade = s.ActiveTrade;
+            if (s.threeNightStory && s.supplies != null && decision == BorderRepair.Data.RepairDecision.Repair &&
+                ClinicSupplies.RequiredSku(caseId) != null && trade.noPartUsed == ClinicSupplies.HasAllocation(s, caseId))
+                return false;
             trade.decision = decision;
             trade.returnedUnpaid = decision != BorderRepair.Data.RepairDecision.Repair;
             if (trade.returnedUnpaid) { trade.income = 0; trade.partsCost = 0; }
             trade.state = trade.returnedUnpaid ? ClinicTradeState.ReadyForReturn : ClinicTradeState.ReadyForDelivery;
-            if (trade.queueIndex == 0) s.communicatorTrade = trade.state;
+            if (!trade.thirdNight && trade.queueIndex == 0) s.communicatorTrade = trade.state;
             return true;
         }
 
         public static bool DeliverCustomer(TwoNightState s, string caseId)
         {
-            if (s == null || !s.unifiedClinic || s.phase != TwoNightPhase.Night1Counter || s.ActiveTrade == null ||
+            if (s == null || !s.unifiedClinic || !s.CustomerCounterOpen || s.ActiveTrade == null ||
+                (s.ThirdNightOpen && !s.cartridgeQuotePrepared) ||
                 s.ActiveTrade.caseId != caseId ||
                 (s.ActiveTrade.state != ClinicTradeState.ReadyForDelivery && s.ActiveTrade.state != ClinicTradeState.ReadyForReturn)) return false;
             var trade = s.ActiveTrade;
             if (s.HasTransaction(trade.IncomeId) || s.HasTransaction(trade.PartsId)) return false;
             if (s.supplies != null && !trade.returnedUnpaid && !trade.noPartUsed && !ClinicSupplies.HasAllocation(s, caseId)) return false;
-            if (s.supplies != null && ((long)s.Cash + trade.income - trade.partsCost > int.MaxValue ||
+            if ((s.supplies != null || s.threeNightStory) && ((long)s.Cash + trade.income - trade.partsCost > int.MaxValue ||
+                (s.threeNightStory && (long)s.Cash + trade.income > int.MaxValue) ||
                 (long)s.Cash + trade.income - trade.partsCost < 0)) return false;
             if (!trade.returnedUnpaid)
             {
-                Post(s, trade.IncomeId, trade.income, caseId + " · 维修收入", 1);
-                Post(s, trade.PartsId, -trade.partsCost, caseId + " · 耗材与配件", 1);
+                Post(s, trade.IncomeId, trade.income, caseId + " · 维修收入", s.night);
+                Post(s, trade.PartsId, -trade.partsCost, caseId + " · 耗材与配件", s.night);
             }
             if (s.supplies != null)
             {
@@ -111,6 +135,11 @@ namespace BorderRepair.TwoNight
                 else ClinicSupplies.Deliver(s, caseId);
             }
             trade.state = ClinicTradeState.Delivered;
+            if (trade.thirdNight)
+            {
+                s.phase = TwoNightPhase.Night3Ledger;
+                return true;
+            }
             if (trade.queueIndex == 0)
             {
                 s.communicatorSettled = true;
@@ -138,6 +167,9 @@ namespace BorderRepair.TwoNight
             s.phase = TwoNightPhase.Night1Ledger;
             return true;
         }
+
+        public const int MoritaInhalerPrice = 30;
+        public const string MoritaInhalerReceipt = "N1-MORITA-INHALER";
 
         /// <summary>记一笔账；同 id 已存在则不记（返回 false）。</summary>
         public static bool Post(TwoNightState s, string id, int amount, string label, int night)
@@ -175,6 +207,51 @@ namespace BorderRepair.TwoNight
             s.unit07WorkOrderId = Unit07WorkOrderId;
             s.unit07Repaired = false;
             s.phase = TwoNightPhase.Night1Ended;
+            return true;
+        }
+
+        // A private repair is confirmed by the caller only after the physical retest has passed.
+        public static bool FinishNight2(TwoNightState s, bool privateRepair)
+        {
+            if (s == null || !s.threeNightStory || s.night != 2 || s.phase != TwoNightPhase.Night2Open ||
+                !s.unit07Registered) return false;
+            int amount = privateRepair ? -PrivateRepairCost : -CompliantReturnCost;
+            long balance = (long)s.Cash + amount;
+            if (balance < 0 || balance > int.MaxValue ||
+                !Post(s, Unit07BranchId, amount, privateRepair ? "七号 · 店内私修复测" : "七号 · 原厂代检费", 2)) return false;
+            s.privateRepair = privateRepair;
+            s.unit07Repaired = privateRepair;
+            s.phase = TwoNightPhase.Night2Ended;
+            return true;
+        }
+
+        public static bool BeginNight3(TwoNightState s)
+        {
+            if (s == null || !s.threeNightStory || s.night != 2 || s.phase != TwoNightPhase.Night2Ended) return false;
+            s.night = 3;
+            s.phase = TwoNightPhase.Night3Open;
+            return true;
+        }
+
+        public static bool PrepareCartridgeDelivery(TwoNightState s, bool format)
+        {
+            if (s == null || !s.ThirdNightOpen || s.cartridgeQuotePrepared ||
+                s.thirdNightTrade?.state != ClinicTradeState.ReadyForDelivery) return false;
+            s.formattedCartridge = format;
+            s.thirdNightTrade.income = CartridgeQuote(format);
+            s.cartridgeQuotePrepared = true;
+            return true;
+        }
+
+        public static bool SettleThirdNight(TwoNightState s)
+        {
+            if (s == null || !s.threeNightStory || s.night != 3 || s.phase != TwoNightPhase.Night3Ledger ||
+                s.thirdNightTrade?.state != ClinicTradeState.Delivered || !s.cartridgeQuotePrepared ||
+                s.rent <= 0 || s.HasTransaction(RentReceiptId)) return false;
+            bool affordable = s.Cash >= s.rent;
+            if (affordable && !Post(s, RentReceiptId, -s.rent, "第三晚 · 房租", 3)) return false;
+            s.paidRent = affordable;
+            s.phase = TwoNightPhase.Night3Ended;
             return true;
         }
 

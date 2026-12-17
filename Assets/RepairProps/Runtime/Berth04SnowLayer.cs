@@ -241,6 +241,7 @@ namespace BorderRepair.RepairProps
             for (int i = 0; i < layerChunks.Count; i++)
             {
                 var c = layerChunks[i];
+                if (!c.f || !c.r) continue; // The additive district may unload before the clinic.
                 float dx = Mathf.Max(0, Mathf.Max(c.xz.xMin - eye.x, eye.x - c.xz.xMax));
                 float dz = Mathf.Max(0, Mathf.Max(c.xz.yMin - eye.z, eye.z - c.xz.yMax));
                 float d = Mathf.Sqrt(dx * dx + dz * dz);

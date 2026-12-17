@@ -23,7 +23,7 @@ namespace BorderRepair.TwoNight
     /// 本组件只订阅本场景的会话事件，场景卸载时一起销毁，不跨场景存活。
     /// </summary>
     [DefaultExecutionOrder(200)]
-    public class TwoNightCounterDirector : MonoBehaviour
+    public partial class TwoNightCounterDirector : MonoBehaviour
     {
         [SerializeField] RepairStationController station;
         [SerializeField] TwoNightEconomy economy;
@@ -48,6 +48,8 @@ namespace BorderRepair.TwoNight
         bool leaving;
         System.Action advanceDelivery;
         Vector2 intakePosition;
+        /// <summary>What the customer's words are read from when they are not at the counter themselves (put before their name), or null.</summary>
+        public System.Func<Data.RepairCaseData, string> IntakeNote { private get; set; }
 
         static readonly string[] Lines =
         {
@@ -74,7 +76,8 @@ namespace BorderRepair.TwoNight
             station.Session.StageChanged += OnStage;
             station.Session.CaseStarted += OnCaseStarted;
             var s = TwoNightRun.Current;
-            if (s.phase == TwoNightPhase.Night1Ledger) ShowLedger();
+            if (s.threeNightStory && (s.phase == TwoNightPhase.Night3Ledger || s.phase == TwoNightPhase.Night3Ended)) ShowThirdNightLedger();
+            else if (s.phase == TwoNightPhase.Night1Ledger) ShowLedger();
             else if (s.phase == TwoNightPhase.Night1Counter && clinic == null) ShowDialogue();
         }
 
@@ -93,7 +96,7 @@ namespace BorderRepair.TwoNight
         {
             if (clinic != null)
             {
-                if (stage != RepairStage.Result && stage != RepairStage.Summary) return;
+                if (!State.CustomerCounterOpen || (stage != RepairStage.Result && stage != RepairStage.Summary)) return;
                 var record = station.Session.CurrentRecord;
                 SettleAttempts++;
                 if (record != null && record.Decision.HasValue &&
@@ -121,14 +124,16 @@ namespace BorderRepair.TwoNight
         {
             dialogueIndex = 0;
             if (clinic == null) activeDialogue = Lines;
+            else if (State.ThirdNightOpen) activeDialogue = new[] { "Frankie · " + CartridgeIntake };
             else
             {
                 var customer = station.Session.CurrentCase;
                 var pages = (customer.customerStatement ?? "").Split(new[] { "\r\n", "\n" }, System.StringSplitOptions.RemoveEmptyEntries);
                 activeDialogue = new string[Mathf.Max(1, pages.Length)];
                 string speaker = pages.Length > 1 ? customer.customerName.Split('·')[0].Trim() : customer.customerName;
+                string note = IntakeNote?.Invoke(customer);
                 for (int i = 0; i < activeDialogue.Length; i++)
-                    activeDialogue[i] = speaker + "：" + (i < pages.Length ? pages[i] : "");
+                    activeDialogue[i] = note + speaker + "：" + (i < pages.Length ? pages[i] : "");
             }
             dialogue.SetActive(true);
             ShowDialoguePage();
@@ -183,6 +188,11 @@ namespace BorderRepair.TwoNight
         public void ConfirmLedger()
         {
             if (leaving) return;
+            if (State.threeNightStory && State.night == 3)
+            {
+                ConfirmThirdNight();
+                return;
+            }
             if (!TwoNightRun.ConfirmLedger(TwoNightRun.Current) && TwoNightRun.Current.phase != TwoNightPhase.Night1Incident) return;
             leaving = true;
             ConfirmButton.interactable = false;
@@ -190,7 +200,11 @@ namespace BorderRepair.TwoNight
             SceneManager.LoadScene(TwoNightScenes.Robot);
         }
 
-        public void DeliveryCompleted() => ShowLedger();
+        public void DeliveryCompleted()
+        {
+            if (State.phase == TwoNightPhase.Night3Ledger) ShowThirdNightLedger();
+            else ShowLedger();
+        }
         public void CustomerReceived() => ShowDialogue();
         public void DismissDialogue()
         {
@@ -252,6 +266,7 @@ namespace BorderRepair.TwoNight
             TwoNightUi.Label(ledgerPanel, "Title", "第一晚 · 账本", font, 28, new Vector2(30, -24), new Vector2(660, 40), TwoNightUi.TextMain, TextAnchor.UpperLeft, FontStyle.Bold);
             LedgerText = TwoNightUi.Label(ledgerPanel, "Body", "", font, 21, new Vector2(30, -84), new Vector2(660, 330), TwoNightUi.TextMain);
             ConfirmButton = TwoNightUi.Button(ledgerPanel, "Confirm", "确认账本，打烊", font, new Vector2(470, -450), new Vector2(220, 46), ConfirmLedger, true);
+            if (State.threeNightStory && State.night == 3) BuildThirdNightUi(ledgerPanel);
             ledger.SetActive(false);
 
             retry = TwoNightUi.Shade(root.transform, "RetryShade").gameObject;

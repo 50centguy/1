@@ -43,7 +43,6 @@ namespace BorderRepair.RepairProps
                 new[] { "清洁工具", "吹尘刷扫灰尘 · 溶剂瓶擦血迹油污 · 刮刀刮胶痕：点桌上那一件拿起，清理中点另一件直接换" },
                 new[] { "左键点贴纸", "撕掉旧标签；顾客的贴纸放在桌上，交付前点虚线框贴回" },
                 new[] { "T", "接听 / 跳过来电" },
-                new[] { "-", "叫病人森田进诊所" },
                 new[] { "=", "展开 / 收起 PS2 画面设置" },
                 new[] { "F3", "调试信息（七号维修夜）" },
                 new[] { "F1", "打开 / 关闭这张帮助" },
@@ -58,6 +57,7 @@ namespace BorderRepair.RepairProps
                 rows.Add(new[] { null, "试玩快捷键" });
                 rows.Add(new[] { "F4", "立刻清除当前维修物品上的污渍和灰尘" });
                 rows.Add(new[] { "F5", "快捷完成当前这一步（做不了会说明原因）" });
+                rows.Add(new[] { "-", "叫病人森田进诊所" });
             }
             return rows.ToArray();
         }
@@ -140,10 +140,23 @@ namespace BorderRepair.RepairProps
             return "在房间里走走看看，准星对准东西时会有提示。";
         }
 
+        // The start menu's corner frame and the bench's log window stand where the tag goes.
+        bool CornerTaken
+        {
+            get
+            {
+                if (StartMenu.Current != null && StartMenu.Current.isActiveAndEnabled) return true;
+                if (bench == null && Time.unscaledTime >= nextBenchLook) { nextBenchLook = Time.unscaledTime + .5f; bench = FindFirstObjectByType<UnifiedClinicDirector>(); }
+                return bench != null && bench.Initialized && bench.ConsoleOpen;
+            }
+        }
+        UnifiedClinicDirector bench;
+        float nextBenchLook;
+
         void UpdateUi()
         {
             float now = Time.unscaledTime;
-            bool tagVisible = now < tagUntil && !HelpVisible && !ClinicStartScreenRuntime.Blocking;
+            bool tagVisible = now < tagUntil && !HelpVisible && !ClinicStartScreenRuntime.Blocking && !CornerTaken;
             if (canvas == null)
             {
                 if (!tagVisible) return;
@@ -254,7 +267,7 @@ namespace BorderRepair.RepairProps
 
         internal static Text Label(string name, Transform parent, Font font, int size, Color color, TextAnchor anchor)
         {
-            var obj = new GameObject(name, typeof(RectTransform), typeof(Text));
+            var obj = new GameObject(name, typeof(RectTransform), typeof(global::BorderRepair.LocalizedText));
             obj.transform.SetParent(parent, false);
             var text = obj.GetComponent<Text>();
             text.font = font; text.fontSize = size; text.color = color; text.alignment = anchor;

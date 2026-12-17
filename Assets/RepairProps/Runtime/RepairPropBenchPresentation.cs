@@ -133,6 +133,8 @@ namespace BorderRepair.RepairProps
                 .Where(r => r.enabled && r.gameObject.activeInHierarchy && r.name != OmamoriCord.VisualName));
             body.Expand(.035f);
             var occupied = new List<Bounds> { body };
+            var bench = RepairBenchV2Runtime.Current;
+            if (bench && bench.gameObject.scene == gameObject.scene) occupied.AddRange(bench.ToolHomeBounds);
             var front = Vector3.ProjectOnPlane(clinic.BenchStandPoint - clinic.WorkAnchor.position, Vector3.up).normalized;
             var candidates = new List<Vector3>();
             for (float x = tableBounds.min.x + .02f; x < tableBounds.max.x - .02f; x += .025f)
@@ -154,12 +156,13 @@ namespace BorderRepair.RepairProps
             float workAreaRight = .95f;
             var panel = bathOwner != null ? bathOwner.ContextPanel?.PanelRectTransform : null;
             if (panel != null && panel.parent is RectTransform canvas && canvas.rect.width > 0)
-                workAreaRight = Mathf.Min(workAreaRight, 1f - (panel.rect.width + 12f) / canvas.rect.width);
+                workAreaRight = Mathf.Min(.685f, 1f - (panel.rect.width + 12f) / canvas.rect.width);
 
             var camera = clinic.Station.Inspector.ViewCamera;
             var mat = screwTray != null && RepairBenchV2Runtime.Current != null
                 ? RepairBenchV2Runtime.Current.ServiceMatBounds : default;
             bool hasMat = mat.size.x > 0 && mat.size.z > 0;
+            var carrierObstacles = occupied.ToArray();
             Bounds? parkedCoverBounds = null;
             var matCandidates = new List<Vector3>();
             var cover = hasMat ? parts.Find(p => p.node.objectName == "RX_RearCover") : null;
@@ -178,8 +181,19 @@ namespace BorderRepair.RepairProps
                 screwTray.SetPositionAndRotation(pose.Value.position, pose.Value.rotation);
                 SeatTrayScrews();
                 var workshop=RepairBenchV2Runtime.Current?.GetComponent<B1CornerWorkshop>();
-                if (workshop!=null && parkedCoverBounds.HasValue)
-                    workshop.MakeReceiverPartsCarrier(parkingRoot.transform,parkedCoverBounds.Value,VisualBounds(trayShell),mat.max.y);
+                if (workshop && parkedCoverBounds.HasValue)
+                {
+                    var insert = VisualBounds(trayShell);
+                    var carrier = parkedCoverBounds.Value;
+                    carrier.Encapsulate(insert);
+                    carrier.Expand(new Vector3(.014f, 0, .014f));
+                    bool clear = !carrierObstacles.Any(b => carrier.min.x < b.max.x &&
+                        carrier.max.x > b.min.x && carrier.min.z < b.max.z && carrier.max.z > b.min.z);
+                    // Where a continuous floor would cross a reserved home, the cover rests directly on
+                    // the mat and the independent screw bath keeps its own integrated base.
+                    workshop.MakeReceiverPartsCarrier(parkingRoot.transform, clear ? parkedCoverBounds : null, insert, mat.max.y);
+                    if (clear) occupied.Add(carrier);
+                }
             }
             foreach (var part in parts.OrderByDescending(p => VisualBounds(p.visuals).size.sqrMagnitude))
             {
@@ -220,7 +234,7 @@ namespace BorderRepair.RepairProps
                     }
                     else
                     {
-                        var target = new Vector2(.26f, .36f);
+                        var target = new Vector2(.23f, .48f);
                         slots = slots.OrderBy(p => ((Vector2)camera.WorldToViewportPoint(p) - target).sqrMagnitude).ToList();
                     }
                 }

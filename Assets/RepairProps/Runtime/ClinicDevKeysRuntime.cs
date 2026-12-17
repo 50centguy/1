@@ -221,8 +221,16 @@ namespace BorderRepair.RepairProps
             var op = SurgeryProcedureRuntime.Current;
             var table = SurgeryTableV2Runtime.Current;
             if (op == null || table == null) return new Result(false, "手术台不可用。");
+            var talk = FindFirstObjectByType<UnifiedClinicDirector>()?.Counter;
+            if (talk != null && talk.DeliveryDialogueActive && talk.DialogueButton.interactable)
+            {
+                talk.DialogueButton.onClick.Invoke();
+                return new Result(true, "跳过一句顾客对白。");
+            }
             switch (patient.PhaseNow)
             {
+                case SurgeryPatientRuntime.Phase.AtDoor:
+                    return MoritaArrival.Current != null && MoritaArrival.Current.Answer() ? new Result(true, "去门口应门。") : new Result(false, "还不能应门。");
                 case SurgeryPatientRuntime.Phase.WaitClear: return OpenStraps(table, "解开了束带，森田开始上台。");
                 case SurgeryPatientRuntime.Phase.AwaitStraps:
                     return op.Run("straps.close") ? new Result(true, "扣上了全部束带。") : new Result(false, "不能跳过：" + op.LastMessage);
@@ -278,6 +286,7 @@ namespace BorderRepair.RepairProps
             if (clinic.DeliverLampState != UnifiedClinicDirector.PadLamp.Off) return Trade(clinic, ClinicTradeAction.Deliver, "交付了物品。");
             if (clinic.ReceiveLampState == UnifiedClinicDirector.PadLamp.On) return Trade(clinic, ClinicTradeAction.Receive, "接收了下一件物品。");
             if (clinic.State.ActiveTrade != null && clinic.TradeState == ClinicTradeState.InRepair) return Trade(clinic, ClinicTradeAction.Console, "回到维修台。");
+            if (ClinicAssistantRuntime.Current != null && ClinicAssistantRuntime.Current.SkipTrip()) return new Result(true, "跳过七号取件，下一件已到接收区。");
             return new Result(false, "现在没有可以推进的事。可以按 - 叫病人。");
         }
 

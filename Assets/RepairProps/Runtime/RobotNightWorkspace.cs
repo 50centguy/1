@@ -343,7 +343,7 @@ namespace BorderRepair.RepairProps
 
         static RectTransform Row(Transform parent, int height, float spacing = 4)
         {
-            var row = Rect("Row", parent); Size(row, height);
+            var row = Rect("Row", parent); Size(row, height); row.GetComponent<LayoutElement>().preferredHeight = -1;   // at least this tall; grows with its widgets
             var group = row.gameObject.AddComponent<HorizontalLayoutGroup>(); group.spacing = spacing;
             group.childControlWidth = group.childControlHeight = true; group.childForceExpandWidth = true; group.childForceExpandHeight = false; return row;
         }
@@ -358,9 +358,10 @@ namespace BorderRepair.RepairProps
         Text Label(Transform parent, string value, int size, float height, Color? color = null)
         {
             var rect = Rect("Label", parent); Size(rect, height);
-            var text = rect.gameObject.AddComponent<Text>(); text.font = font; text.fontSize = size; text.text = value;
+            var text = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>(); text.font = font; text.fontSize = size; text.text = value;
             text.supportRichText = false; text.color = color ?? Ink; text.alignment = TextAnchor.MiddleLeft;
-            text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Truncate; text.raycastTarget = false; return text;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Truncate; text.raycastTarget = false;
+            rect.gameObject.AddComponent<HudFitBox>(); return text;
         }
 
         // Wrapped text whose layout height follows its own preferred height at the column's actual width.
@@ -368,7 +369,7 @@ namespace BorderRepair.RepairProps
         {
             var rect = Rect("Text", parent);
             var element = rect.gameObject.AddComponent<LayoutElement>(); element.minHeight = size + 4; element.flexibleWidth = 1;
-            var text = rect.gameObject.AddComponent<Text>(); text.font = font; text.fontSize = size; text.color = color; text.lineSpacing = 1.05f;
+            var text = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>(); text.font = font; text.fontSize = size; text.color = color; text.lineSpacing = 1.05f;
             text.supportRichText = false; text.alignment = TextAnchor.UpperLeft;
             text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow; text.raycastTarget = false; return text;
         }
@@ -377,7 +378,7 @@ namespace BorderRepair.RepairProps
         Text Free(Transform parent, string name, int size, TextAnchor anchor, Color color)
         {
             var rect = Rect(name, parent);
-            var text = rect.gameObject.AddComponent<Text>();
+            var text = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             text.font = font; text.fontSize = size; text.alignment = anchor; text.color = color; text.raycastTarget = false;
             text.supportRichText = false; text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;
             var shadow = rect.gameObject.AddComponent<Shadow>(); shadow.effectColor = new Color(0, 0, 0, .9f); shadow.effectDistance = new Vector2(1, -1);

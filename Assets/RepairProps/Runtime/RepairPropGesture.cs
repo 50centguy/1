@@ -44,7 +44,7 @@ namespace BorderRepair.RepairProps
         Func<PropCommand, bool> autoCommit;
         Action autoDone;
         PropCommand autoCurrent;
-        float autoStarted;
+        float autoStarted, autoSeconds = AutoSeconds;
         int autoTicks;
 
         public bool Busy => current != null || autoCurrent != null;
@@ -161,7 +161,8 @@ namespace BorderRepair.RepairProps
             Play(denyClip, 1f, .8f);
         }
 
-        /// <summary>The electric screwdriver: each screw spins for a moment and then commits, in order.</summary>
+        /// <summary>The electric screwdriver: each screw spins for a moment and then commits, in order. Any other motion
+        /// (QuickRepairRuntime) is shown being done and then commits.</summary>
         public bool RunAuto(IList<PropCommand> members, Func<PropCommand, bool> onCommit, Action onDone)
         {
             if (members == null || members.Count == 0 || onCommit == null || AutoRunning) return false;
@@ -187,8 +188,50 @@ namespace BorderRepair.RepairProps
             Feel = RepairPropFeel.For(autoCurrent);
             Bind(autoCurrent.target);
             autoStarted = Time.unscaledTime; autoTicks = 0;
+            bool turns = Feel == PropFeel.Unscrew || Feel == PropFeel.Screw;
+            autoSeconds = turns ? AutoSeconds : Feel == PropFeel.Probe ? 1.1f : .6f;
+            if (!turns) logic = AutoLogic();   // only for the widget's direction and the meter's place
             Show(Feel, autoCurrent);
-            prompt.text = "电动起子：" + autoCurrent.label + "（剩 " + (autoQueue.Count + 1) + " 颗）";
+            prompt.text = turns ? "电动起子：" + autoCurrent.label + "（剩 " + (autoQueue.Count + 1) + " 颗）" : "";
+        }
+
+        RepairPropGestureLogic AutoLogic()
+        {
+            var camera = owner.Station.Inspector.ViewCamera;
+            var exit = Vector2.up;
+            if (camera != null)
+            {
+                var anchor = AnchorWorld();
+                Vector2 a = camera.WorldToScreenPoint(anchor), b = camera.WorldToScreenPoint(anchor + ExitWorld(camera) * .03f);
+                if ((b - a).magnitude > 4f) exit = (b - a).normalized;
+            }
+            return new RepairPropGestureLogic(Feel, exit, new Vector2(Local(ToScreen(AnchorWorld())).x > 0 ? -170f : 170f, -40f));
+        }
+
+        // The widget of a motion shown being done: the same parts the hand would drive, along the time.
+        void DrawAuto(float t, float now)
+        {
+            switch (Feel)
+            {
+                case PropFeel.Unscrew: case PropFeel.Screw: ring.fillAmount = t; ring.color = Amber; OrbitDot(now); break;
+                case PropFeel.Unplug:
+                    ring.fillAmount = Mathf.Clamp01(t * 2f); ring.color = t >= .5f ? Ok : Amber;
+                    trackFill.fillAmount = Mathf.Clamp01(t * 2f - 1f);
+                    break;
+                case PropFeel.Scrub: var c = crust.color; c.a = .9f * (1f - t); crust.color = c; break;
+                case PropFeel.Crimp:
+                    gaugeFill.fillAmount = t * RepairPropGestureLogic.CrimpHigh; gaugeFill.color = t > .9f ? Ok : Amber;
+                    ((RectTransform)needle.transform).anchoredPosition = new Vector2(0f, (gaugeFill.fillAmount - .5f) * 100f);
+                    break;
+                case PropFeel.Probe:
+                    var tip = Vector2.Lerp(logic.Holster, Vector2.zero, Mathf.SmoothStep(0f, 1f, t / .4f));
+                    probe.anchoredPosition = tip;
+                    Line(wire, meter.anchoredPosition + new Vector2(0f, -22f), tip);
+                    target.color = t >= .4f ? Ok : Hot;
+                    lcd.text = t < .4f ? "-- . --" : t < .6f ? (UnityEngine.Random.Range(0, 99) + UnityEngine.Random.value).ToString("0.0") + " Ω" : Settled(autoCurrent, now);
+                    break;
+                default: trackFill.fillAmount = t; break;
+            }
         }
 
         void Update()
@@ -237,11 +280,9 @@ namespace BorderRepair.RepairProps
             Restore();
             AnchorScreen = ToScreen(AnchorWorld());
             widget.anchoredPosition = Local(AnchorScreen);
-            float t = Mathf.Clamp01((now - autoStarted) / AutoSeconds);
+            float t = Mathf.Clamp01((now - autoStarted) / autoSeconds);
             Pose(t, owner.Station.Inspector.ViewCamera);
-            ring.fillAmount = t;
-            ring.color = Amber;
-            OrbitDot(now);
+            DrawAuto(t, now);
             int ticks = Mathf.FloorToInt(t * 6f);
             if (ticks > autoTicks) { autoTicks = ticks; Play(tickClip, .9f + t * .4f, .7f); }
             if (t < 1f) return;
@@ -469,9 +510,15 @@ namespace BorderRepair.RepairProps
         string Reading(float t, float now)
         {
             if (!logic.Contact) return "-- . --";
-            var probeData = owner.Flow.Definition.FindProbe(current.probeId);
-            if (probeData == null) return "----";
+            if (owner.Flow.Definition.FindProbe(current.probeId) == null) return "----";
             if (t < .6f) return (UnityEngine.Random.Range(0, 99) + UnityEngine.Random.value).ToString("0.0") + " Ω";
+            return Settled(current, now);
+        }
+
+        string Settled(PropCommand command, float now)
+        {
+            var probeData = owner.Flow.Definition.FindProbe(command.probeId);
+            if (probeData == null) return "----";
             string shown = owner.Flow.ProbeReadsAbnormal(probeData) ? probeData.abnormalDisplay : probeData.normalDisplay;
             if (string.IsNullOrEmpty(shown)) return "----";
             var options = shown.Split('|');
@@ -596,7 +643,7 @@ namespace BorderRepair.RepairProps
 
         Text Txt(string name, Transform parent, string value, int size, Color color, TextAnchor anchor)
         {
-            var text = Rect(name, parent).gameObject.AddComponent<Text>();
+            var text = Rect(name, parent).gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             text.font = font; text.fontSize = size; text.color = color; text.alignment = anchor; text.text = value;
             text.raycastTarget = false; text.supportRichText = false;
             text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;

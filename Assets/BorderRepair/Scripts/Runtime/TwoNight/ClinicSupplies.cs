@@ -48,8 +48,13 @@ namespace BorderRepair.TwoNight
             new ClinicSupplyProduct("ps-output", "稳压输出模块", "供电模块", "维修电源 · 密封电池保留", 55),
             new ClinicSupplyProduct("om-wake", "唤醒驱动模块", "神经周边", "赛博御守 · 记忆核心保留", 22)
         };
-        public static IReadOnlyList<ClinicSupplyProduct> Products => Array.AsReadOnly(products);
-        public static ClinicSupplyProduct Find(string sku) => Array.Find(products, p => p.Id == sku);
+        public static IReadOnlyList<ClinicSupplyProduct> Products { get; } = Array.AsReadOnly(products);
+        public static ClinicSupplyProduct Find(string sku)
+        {
+            foreach (var product in products)
+                if (product.Id == sku) return product;
+            return null;
+        }
         public static string RequiredSku(string caseId)
         {
             switch (caseId)
@@ -81,8 +86,13 @@ namespace BorderRepair.TwoNight
             return count;
         }
         public static bool HasAllocation(TwoNightState s, string caseId, string sku = null)
-            => s?.supplies != null && RequiredSku(caseId) != null && s.supplies.reservations.Exists(r => r.caseId == caseId &&
-                !r.consumed && r.sku == RequiredSku(caseId) && (sku == null || r.sku == sku));
+        {
+            string required = RequiredSku(caseId);
+            if (s?.supplies == null || required == null || (sku != null && sku != required)) return false;
+            foreach (var reservation in s.supplies.reservations)
+                if (reservation.caseId == caseId && !reservation.consumed && reservation.sku == required) return true;
+            return false;
+        }
 
         public static bool Quote(TwoNightState s, IReadOnlyDictionary<string, int> cart, out int total, out string reason)
         {
@@ -159,7 +169,7 @@ namespace BorderRepair.TwoNight
         {
             reason = null;
             var trade = s?.ActiveTrade;
-            if (s?.supplies == null || s.phase != TwoNightPhase.Night1Counter || Find(sku) == null || RequiredSku(caseId) != sku || trade == null || trade.caseId != caseId ||
+            if (s?.supplies == null || !s.CustomerCounterOpen || Find(sku) == null || RequiredSku(caseId) != sku || trade == null || trade.caseId != caseId ||
                 trade.state != ClinicTradeState.InRepair || s.supplies.reservations.Exists(r => r.caseId == caseId))
             { reason = "当前工单不能领用这件配件。"; return false; }
             if (Available(s, sku) < 1) { reason = "缺少" + Find(sku).Name + "，请先到配件采购入库。"; return false; }
@@ -189,7 +199,7 @@ namespace BorderRepair.TwoNight
         static bool CanTrade(TwoNightState s, out string reason)
         {
             reason = null;
-            if (s?.supplies == null || !s.unifiedClinic || s.phase != TwoNightPhase.Night1Counter)
+            if (s?.supplies == null || !s.unifiedClinic || !s.CustomerCounterOpen)
             { reason = "当前不在配件采购营业时段。"; return false; }
             long cash = s.startingCash;
             foreach (var t in s.transactions) cash += t.amount;
@@ -293,7 +303,8 @@ namespace BorderRepair.TwoNight
                     !ValidRequest(r.id.Substring(ReceiptPrefix.Length, 32)) ||
                     r.id != ReceiptPrefix + Guid.ParseExact(r.id.Substring(ReceiptPrefix.Length, 32), "N").ToString("N") + "-" + r.sku ||
                     !ids.Add(r.id) || r.quantity < 1 ||
-                    r.quantity > MaxPerPurchase || r.unitPrice <= 0 || r.night != 1)
+                    r.quantity > MaxPerPurchase || r.unitPrice <= 0 ||
+                    (r.night != 1 && !(s.threeNightStory && s.night == 3 && r.night == 3)))
                 { errors.Add("Invalid supply receipt"); continue; }
                 var t = ledger.Count > 0 ? ledger.Dequeue() : null;
                 // The receipt records the price at checkout, even after the catalog is repriced.
@@ -309,15 +320,25 @@ namespace BorderRepair.TwoNight
             foreach (var r in s.supplies.reservations)
             {
                 var trade = r != null ? s.customerTrades?.Find(t => t != null && t.caseId == r.caseId) : null;
+                if (r != null && s.threeNightStory && s.thirdNightTrade?.caseId == r.caseId) trade = s.thirdNightTrade;
                 if (r == null || Find(r.sku) == null || r.sku != RequiredSku(r.caseId) || !cases.Add(r.caseId) || trade == null || trade.returnedUnpaid ||
                     r.consumed != (trade.state == ClinicTradeState.Delivered))
                 { errors.Add("Invalid supply allocation"); continue; }
+                if (s.threeNightStory)
+                {
+                    var purchase = s.supplies.receipts.Find(receipt => receipt != null && !receipt.refund && receipt.id == r.purchaseId);
+                    if (trade.noPartUsed || purchase == null || purchase.night > (trade.thirdNight ? 3 : 1))
+                        errors.Add("Allocation contradicts repair or purchase night");
+                }
                 units[r.sku]--;
             }
             foreach (var count in units.Values) if (count < 0 || count > MaxStock) errors.Add("Invalid supply stock total");
             if (errors.Count == 0)
                 foreach (var product in products)
                     if (!TryGetLots(s.supplies, product.Id, out _)) errors.Add("Invalid supply purchase lot");
+            var cartridge = s.threeNightStory ? s.thirdNightTrade : null;
+            if (cartridge != null && cartridge.state == ClinicTradeState.Delivered && !cartridge.noPartUsed &&
+                !cases.Contains(cartridge.caseId)) errors.Add("Delivered cartridge missing consumed part");
             foreach (var trade in s.customerTrades)
                 if (trade != null && !trade.returnedUnpaid && !trade.noPartUsed && trade.state == ClinicTradeState.Delivered && !cases.Contains(trade.caseId))
                     errors.Add("Delivered order missing consumed part");

@@ -98,6 +98,10 @@ namespace BorderRepair.RepairProps
         public bool Complete => Get("done") == 1;
         /// <summary>The operation has begun and is not confirmed: the patient may not leave.</summary>
         public bool Holding => started && !Complete || Running;
+        bool Prepared => Patient != null && Patient.PhaseNow == SurgeryPatientRuntime.Phase.Secured &&
+            (Patient.UsedInhaler || Get("straps") == 1);
+        internal string FinishHint => Patient != null && Patient.UsedInhaler ? "手术完成 · 返回床边，让森田起身" :
+            Table?.FittedChair != null ? "手术完成 · 返回床边，解开胸带" : "手术完成：解开三条束带，让森田起身";
         public string LastResult { get; private set; }
         public string LastMessage { get; private set; }
         public FeedbackKind LastKind { get; private set; }
@@ -289,7 +293,7 @@ namespace BorderRepair.RepairProps
             Switch("lamp.on", "打开手术灯", "lamp", 1); Switch("lamp.off", "关闭手术灯", "lamp", 0);
             Switch("arms.deploy", "展开机械臂", "arms", 1); Switch("arms.park", "收回机械臂", "arms", 0);
             Switch("tray.out", "摆出器械托盘", "tray", 1); Switch("tray.in", "收回器械托盘", "tray", 0);
-            Switch("straps.close", "扣上全部束带", "straps", 1);
+            Switch("straps.close", B1Calibration ? "扣紧胸带" : "扣上全部束带", "straps", 1);
             if (B1Calibration)
             {
                 commands.RemoveAll(c => !c.table && c.id != "scan");
@@ -354,14 +358,15 @@ namespace BorderRepair.RepairProps
             if (c.table)
             {
                 if (Table == null || Gantry == null) return "手术台不可用";
+                if (B1Calibration && c.id == "straps.close" && !Table.CanCloseStraps) return "当前无法扣紧胸带";
                 foreach (var r in c.requires) if (Get(r.key) != r.value) return Describe(r, c);
                 return null;
             }
             if (Complete) return "手术已完成";
-            if (Patient == null || Patient.PhaseNow != SurgeryPatientRuntime.Phase.Secured) return "先让病人躺好并扣上束带";
+            if (Patient == null || Patient.PhaseNow != SurgeryPatientRuntime.Phase.Secured) return B1Calibration ? "等森田躺平，选择止痛吸入器或胸带" : "先让病人躺好并扣上束带";
             if (c.id == "test.link" && ReturningToZero) return LinkGuide;
             if (IsDone(c)) return "无需操作：已经" + c.label;
-            if (Table == null || Get("straps") == 0) return "先扣上全部束带";
+            if (!Prepared) return "先扣上全部束带";
             if (Gantry == null || !Gantry.LampOn) return "先打开手术灯";
             if (!Linked && !Gantry.ArmsDeployed) return "先展开机械臂";
             if (!Linked && Gantry.DeployAmount < .98f) return "机械臂正在展开";
@@ -422,7 +427,7 @@ namespace BorderRepair.RepairProps
             foreach (var c in commands)
             {
                 if (c.table || IsDone(c) || !c.requires.All(r => Get(r.key) == r.value)) continue;
-                if (Get("straps") == 0) return Find("straps.close");
+                if (!Prepared) return Find("straps.close");
                 if (Gantry != null && !Gantry.LampOn) return Find("lamp.on");
                 if (!Linked && Gantry != null && !Gantry.ArmsDeployed) return Find("arms.deploy");
                 if (c.tray && Table != null && !Table.TrayOut) return Find("tray.out");
@@ -436,9 +441,9 @@ namespace BorderRepair.RepairProps
         {
             get
             {
-                if (Complete) return "手术完成。离开手术台，解开三条束带，森田就能起身。";
+                if (Complete) return FinishHint;
                 if (Running) return "进行中：" + running.label + "（" + ToolName(running.tool) + "）";
-                if (Patient == null || Patient.PhaseNow != SurgeryPatientRuntime.Phase.Secured) return "先让病人躺好并扣上束带。";
+                if (Patient == null || Patient.PhaseNow != SurgeryPatientRuntime.Phase.Secured) return B1Calibration ? "等森田躺平，选择止痛吸入器或胸带" : "先让病人躺好并扣上束带。";
                 var next = Next();
                 if (next == null) return "没有可执行的步骤。";
                 return next.table ? "先" + next.label + "。" : "下一步：" + next.label + (next.tool != null ? "（" + ToolName(next.tool) + "）" : "") + "。";
@@ -449,8 +454,9 @@ namespace BorderRepair.RepairProps
         public string ClickHint => Complete ? "左键：近景查看（手术已完成）" : started ? "左键：回到近景手术" : "左键：近景手术";
 
         /// <summary>Top-centre line in the room while the patient is secured.</summary>
-        public string Hint => Complete ? "手术完成：解开三条束带，让森田起身"
-            : started ? "手术进行中：瞄准森田的右臂，左键回到近景手术" : "森田已固定：瞄准他的右臂，左键开始近景手术";
+        public string Hint => Complete ? FinishHint
+            : B1Calibration ? (started ? "瞄准床边神经接入座，左键继续检修" : "森田已固定 · 瞄准床边神经接入座，左键接管维修臂")
+            : started ? "手术进行中：瞄准森田的右臂，左键回到近景手术" : Patient != null && Patient.UsedInhaler ? "止痛剂已生效 · 瞄准右臂，开始检修" : "森田已固定：瞄准他的右臂，左键开始近景手术";
 
         public static string ToolName(string tool)
         {
@@ -558,8 +564,14 @@ namespace BorderRepair.RepairProps
 
         public void SetProgress(float value)
         {
-            if (Manual) manualProgress = Mathf.Clamp(Mathf.Max(manualProgress, value), 0f,
+            if (!Manual) return;
+            float previous = manualProgress;
+            manualProgress = Mathf.Clamp(Mathf.Max(manualProgress, value), 0f,
                 SamplingLink && links.Count == 1 ? GripSample : 1f);
+            if (running.id == "swap.withdraw" && previous < MoritaSwapProcedure.PinFree && manualProgress >= MoritaSwapProcedure.PinFree)
+                PlayAt(RepairSoundSynth.Cue.OpenCover, running.target);
+            if (running.id == "swap.fit" && previous < MoritaSwapProcedure.HolesAligned && manualProgress >= MoritaSwapProcedure.HolesAligned)
+                PlayAt(RepairSoundSynth.Cue.Replace, running.target);
         }
 
         public void EndLinkContact(bool releasedOnTarget)
@@ -694,15 +706,16 @@ namespace BorderRepair.RepairProps
                 case "swap.cover": state["cover"] = 1; break;
                 case "swap.isolate": state["battery"] = 1; break;
                 case "swap.disconnect": state["neural"] = 1; break;
+                case "swap.withdraw": result = "肘轴已抽出"; break;
                 case "swap.remove":
                     oldArm = Patient.DetachCyberArm();
                     Place(oldArm, TraySlot(-1), TrayRotation()); state["arm"] = 0; break;
-                case "swap.fit": Patient.FitCyberArm(newArm); state["arm"] = 2; break;
+                case "swap.fit": Patient.FitCyberArm(newArm); state["arm"] = 2; result = "叉耳轴孔已对齐"; break;
                 case "swap.connect": state["neural"] = 0; break;
                 case "swap.grip":
                     state["linked"] = 1; state["done"] = 1;
                     SurgeryCloseupRuntime.Current?.SelectTool(null);
-                    result = "黑色二手臂握持稳定。可以解开束带。"; break;
+                    result = FinishHint; break;
                 case "forearm.remove": Place(oldArm, TraySlot(-1), TrayRotation()); break;
                 case "forearm.fit": Patient.FitCyberArm(newArm); break;
                 case "test.link":

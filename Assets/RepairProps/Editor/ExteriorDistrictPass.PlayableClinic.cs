@@ -253,6 +253,7 @@ namespace BorderRepair.RepairProps.EditorTools
             void Move(ClinicLayout.Move m, params string[] names) { foreach (var t in Named(names)) { MoveBy(t, m); moved++; } }
             Move(layout.bench, "WorkbenchArea", "FO_NewBearing", "FO_Drop_Mat", "FO_Drop_PartsTray", "Bench_WorkLamp_Spot", "ClinicBenchGrime", "UC_MonitorArm");
             Move(layout.dock, "Unit07ServiceDock", "UNIT07_RobotV4_DockReady", "Dock_ServiceLight", "COL_Unit07Frame");
+            layout.BakeDockPlacement(PrefabUtility.RecordPrefabInstancePropertyModifications);
             Move(layout.counter, "ClinicTradeAnchors", "ClinicTradeTaskLight", "COL_Counter_Long", "COL_Counter_Angled", "COL_Stool");
             Move(layout.surgery, "UC_Surgery", "ClinicSurgicalTaskLight", "COL_Bed");
 

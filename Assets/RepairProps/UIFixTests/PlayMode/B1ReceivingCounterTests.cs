@@ -174,6 +174,60 @@ namespace BorderRepair.RepairProps.UI.Tests
             finally { release(); }
         }
 
+        [UnityTest, Timeout(300000)]
+        public IEnumerator FittedUnderCounterHasOpenLowerBay()
+        {
+            yield return Open(false);
+            Physics.SyncTransforms();
+            var cabinet = counter.transform.Find("Tripo V17/03-under-counter");
+            var mesh = cabinet.GetComponent<MeshFilter>().sharedMesh;
+            var collider = cabinet.GetComponent<MeshCollider>();
+            Assert.AreSame(mesh, collider.sharedMesh);
+            Assert.That(mesh.bounds.size.y, Is.EqualTo(.875f).Within(.0001f));
+
+            var directory = Environment.GetEnvironmentVariable("B1_UNDERCOUNTER_PHOTOS");
+            var result = new System.Collections.Generic.List<string>();
+            int clear = 0;
+            // Across the mouth of the empty, staff-facing lower-right compartment.
+            for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++)
+            {
+                var lip = cabinet.TransformPoint(new Vector3(-1.15f - .085f*i, .19f + .07f*j, 0));
+                var ray = new Ray(lip + Vector3.forward*.05f, Vector3.back);
+                Assert.IsTrue(collider.Raycast(ray, out var wall, .55f), "back of the compartment");
+                float depth = wall.distance - .05f;
+                var obstructions = Physics.OverlapBox(lip + Vector3.back * (depth*.5f),
+                    new Vector3(.002f, .002f, depth*.5f - .003f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+                bool firstHit = Physics.Raycast(ray, out var nearest, .55f, ~0, QueryTriggerInteraction.Ignore)
+                    && nearest.collider == collider && Mathf.Abs(nearest.distance-wall.distance) < .001f;
+                result.Add($"x={lip.x:F3} y={lip.y:F3} depth={depth:F4} objects=" +
+                    string.Join(", ", Array.ConvertAll(obstructions, o => o.name)));
+                if (firstHit && obstructions.Length == 0 && depth > .31f && depth < .34f) clear++;
+            }
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+                File.WriteAllLines(Path.Combine(directory,"depth.txt"), result);
+                using var view = new UiTestGameView();
+                view.Set(1600, 900);
+                yield return Until(() => Screen.width == 1600 && Screen.height == 900, "1600x900 Game View");
+                IEnumerator Photograph(string name, Vector3 feet, Vector3 target)
+                {
+                    walker.PlaceAt(feet, 0);
+                    walker.LookAt(target);
+                    yield return new WaitForSecondsRealtime(.6f);
+                    yield return view.Capture(Path.Combine(directory, name+".png"));
+                }
+                yield return Until(() => clinic.PendingReceiveItem && ClinicNpcRuntime.Current &&
+                    ClinicNpcRuntime.Current.Customer && !ClinicNpcRuntime.Current.Customer.Walking &&
+                    !ClinicNpcRuntime.Current.Customer.GetComponent<RinReceiverHandoff>(), "receiver delivered");
+                yield return Photograph("staff", new Vector3(-.62f,.02f,.68f), new Vector3(-.15f,.62f,-1.27f));
+                yield return Photograph("customer", new Vector3(1.24f,.02f,-3.64f), new Vector3(-.22f,.65f,-1.76f));
+            }
+            Assert.AreEqual(9, clear, string.Join("\n", result));
+        }
+
+
         static IEnumerator ClickCenter(Mouse mouse)
         {
             var center = new Vector2(Screen.width / 2f, Screen.height / 2f);

@@ -11,6 +11,8 @@ namespace BorderRepair.RepairProps
         [SerializeField] TextMesh intake, progress, bar;
         readonly List<Renderer> hidden = new List<Renderer>();
         readonly List<Renderer> covered = new List<Renderer>();
+        Material readoutMaterial;
+        Collider replacedCounterSolid;
         UnifiedClinicDirector clinic;
         RectTransform staffScreen;
         Vector3 previousScreenPosition;
@@ -26,6 +28,12 @@ namespace BorderRepair.RepairProps
 
         static void SceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            if (scene.path == Berth04Playable.InteriorArtScene)
+            {
+                var posters = Resources.Load<GameObject>("B1 Wall Posters");
+                if (posters) Instantiate(posters, new InstantiateParameters { scene = scene });
+                return;
+            }
             if (scene.path != Berth04Playable.PlayableClinicScene) return;
             foreach (var root in scene.GetRootGameObjects())
                 if (root.GetComponentInChildren<B1ReceivingCounter>(true)) return;
@@ -68,6 +76,17 @@ namespace BorderRepair.RepairProps
                 }
             }
 
+            // The fitted lower shell owns collision on both sides of the shelves.
+            if (transform.Find("Tripo V17/03-under-counter"))
+            {
+                var oldSolid = counter.Find("ZC_Counter/ZC_Counter - solid");
+                if (oldSolid && oldSolid.TryGetComponent<Collider>(out var solid) && solid.enabled)
+                {
+                    replacedCounterSolid = solid;
+                    solid.enabled = false;
+                }
+            }
+
             // The opaque upper cabinet separates the staff terminal from the customer readout.
             staffScreen = zones.TerminalScreen;
             if (staffScreen)
@@ -80,9 +99,22 @@ namespace BorderRepair.RepairProps
                 center.z = cabinet.max.z + .005f;
                 staffScreen.SetPositionAndRotation(center, Quaternion.Euler(0, 180, 0));
             }
+            // All three readouts use the same font atlas. Depth testing lets the moving gate occlude each glyph.
+            readoutMaterial = new Material(Resources.Load<Material>("B1CounterReadout"));
+            UpdateReadoutAtlas(intake.font);
+            foreach (var label in new[] { intake, progress, bar })
+                label.GetComponent<MeshRenderer>().sharedMaterial = readoutMaterial;
+            Font.textureRebuilt += UpdateReadoutAtlas;
+
             SceneManager.sceneLoaded += OnDistrictLoaded;
             OnDistrictLoaded(SceneManager.GetSceneByPath(Berth04Playable.DistrictScene), LoadSceneMode.Additive);
             Refresh();
+        }
+
+        void UpdateReadoutAtlas(Font font)
+        {
+            if (intake && font && font == intake.font)
+                readoutMaterial.mainTexture = font.material.mainTexture;
         }
 
         void OnDistrictLoaded(Scene scene, LoadSceneMode mode)
@@ -123,9 +155,15 @@ namespace BorderRepair.RepairProps
         void Refresh()
         {
             var session = clinic.Station.Session;
-            if (!clinic.Initialized || clinic.State == null || clinic.State.phase != TwoNightPhase.Night1Counter || session == null)
+            if (clinic.MidnightCheckoutDue)
+            {
+                Display("24:00", "", clinic.CheckoutLabel, -1);
+                return;
+            }
+            if (!clinic.Initialized || clinic.State == null || !clinic.State.CustomerCounterOpen || session == null)
             { Display("收件窗口", "", "待机", -1); return; }
 
+            if (clinic.WaitingForOpening) { Display("收件窗口", "", "待机", -1); return; }
             string item = session.CurrentCase?.itemName;
             if (clinic.HasPendingCase)
             {
@@ -163,16 +201,40 @@ namespace BorderRepair.RepairProps
             SetText(bar, percent < 0 ? "" : new string('▰', blocks) + new string('▱', 5 - blocks));
         }
 
-        static void SetText(TextMesh mesh, string value)
+        readonly Dictionary<TextMesh, float> authoredSizes = new Dictionary<TextMesh, float>();
+
+        static float TextWidth(TextMesh mesh, string value)
         {
-            if (mesh.text != value) mesh.text = value;
+            int size = Mathf.Max(1, mesh.fontSize);
+            if (mesh.font && mesh.font.dynamic) mesh.font.RequestCharactersInTexture(value, size, mesh.fontStyle);
+            float width = 0;
+            foreach (char ch in value)
+                width += mesh.font && mesh.font.GetCharacterInfo(ch, out var info, size, mesh.fontStyle)
+                    ? info.advance : size * (ch < 128 ? .6f : 1f);
+            return width;
+        }
+
+        void SetText(TextMesh mesh, string value)
+        {
+            var display = GameLocalization.Display(value);
+            if (mesh.text == display) return;
+            if (!authoredSizes.TryGetValue(mesh, out float original))
+                authoredSizes[mesh] = original = mesh.characterSize;
+            float scale = 1;
+            if (display != value && display.Length > 0)
+                scale = Mathf.Min(1, TextWidth(mesh, value) / Mathf.Max(1, TextWidth(mesh, display)));
+            mesh.characterSize = original * scale;
+            mesh.text = display;
         }
 
         void OnDestroy()
         {
+            Font.textureRebuilt -= UpdateReadoutAtlas;
+            if (readoutMaterial) Destroy(readoutMaterial);
             SceneManager.sceneLoaded -= OnDistrictLoaded;
             foreach (var renderer in hidden) if (renderer) renderer.enabled = true;
             foreach (var renderer in covered) if (renderer) renderer.forceRenderingOff = false;
+            if (replacedCounterSolid) replacedCounterSolid.enabled = true;
             if (staffScreen) staffScreen.SetPositionAndRotation(previousScreenPosition, previousScreenRotation);
         }
     }

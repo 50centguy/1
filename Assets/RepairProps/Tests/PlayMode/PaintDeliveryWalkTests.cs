@@ -116,6 +116,7 @@ namespace BorderRepair.RepairProps.Tests
             Assert.IsTrue(sawTray && !tray.Taken && !bot.Busy);
             Assert.That(Vector3.Distance(home,bot.Robot.position),Is.LessThan(.005f));
             Assert.That(nearest,Is.GreaterThan(.02f));Assert.That(hitGap,Is.GreaterThan(.02f));
+            Assert.That(hoodGap,Is.GreaterThan(.02f),"delivery geometry must stay clear of the spray hood");
             Assert.That(Vector3.Distance(feet,atEnd),Is.LessThan(.05f));
             yield return WalkTo(cc,walker,new Vector3(.3f,0,.5f),"leave paint bay",log);
             yield return WalkTo(cc,walker,new Vector3(2f,0,-.35f),"back to staff gate",log);

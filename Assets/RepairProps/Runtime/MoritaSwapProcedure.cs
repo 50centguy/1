@@ -44,6 +44,9 @@ namespace BorderRepair.RepairProps
         Image fill;
         Matrix4x4 previousRoot,previousTray;
         bool latch, hasFocus, activeLast;
+        // Normalized positions on the existing spindle and replacement-arm tracks.
+        internal const float PinBinds = .18f, PinFree = .42f, EarHangs = .84f, HolesAligned = .98f;
+        Vector2 dragOrigin;
         int visualStage=-1;
         float sampled=-1;
         float toolReturn;
@@ -53,9 +56,10 @@ namespace BorderRepair.RepairProps
         internal string CurrentPart => Current.part;
         public bool Mounted => model!=null;
         MoritaPrecisionWrist wrist;
-        public Vector3 Outward => Current.part==Pin?model.transform.right:Current.part==Keeper?-model.transform.right:model.transform.forward;
+        public Vector3 Outward => Current.part==Pin?model.Part(Pin).right:Current.part==Keeper?-model.Part(Keeper).right:model.transform.forward;
         int contactStage=-1;
-        Vector3 contactLocal;
+        Vector3 contactLocal, contactNormalLocal, supportLocal;
+        bool supportCached;
         public Vector3 Aim
         {
             get
@@ -63,8 +67,12 @@ namespace BorderRepair.RepairProps
                 var part=model.Part(Current.part);
                 if(contactStage!=Stage)
                 {
-                    var anchor=Current.part==Tool?model.Center(Tool):model.Outside(Current.part,Current.part=="ServiceCover"?model.Center(Current.part):model.Point(Current.part,Current.surface),Outward);
-                    contactLocal=part.InverseTransformPoint(anchor);contactStage=Stage;
+                    bool axial = Current.part == Pin || Current.part == Keeper;
+                    var line = axial ? part.position : Current.part == "ServiceCover" ? model.Center(Current.part) : model.Point(Current.part, Current.surface);
+                    var anchor = Current.part == Tool ? model.Center(Tool) : model.Outside(Current.part, line, Outward);
+                    contactLocal = part.InverseTransformPoint(anchor);
+                    contactNormalLocal = part.InverseTransformDirection(Outward);
+                    contactStage = Stage;
                 }
                 return part.TransformPoint(contactLocal);
             }
@@ -73,16 +81,45 @@ namespace BorderRepair.RepairProps
         internal Transform VisiblePart(string id)=>model.Part(id==SurgeryProcedureRuntime.Whole?Old:id);
         internal Bounds ScanBounds => model.OldBounds;
         internal Vector3 ScanTarget(string part) => part==SurgeryProcedureRuntime.Whole?model.Point(Old,new Vector3(0,-.065f,.012f)):model.Outside(part,model.Center(part),model.transform.forward);
-        internal void PlaceTip(string tool,bool ready)
+        string selectedServiceTool;
+        bool serviceReady;
+        internal bool PlaceTip(string tool, bool ready)
         {
-            bool on=tool!=null && !op.Complete;
-            wrist.gameObject.SetActive(on);
-            if(!on)return;
-            var gantry=SurgeryGantryV2Runtime.Current;
-            var contact=Aim;
-            gantry.AimAt(contact+(Current.part==Keeper?model.transform.right*.045f:Outward*.09f)+Vector3.up*.17f);
-            if(ready)wrist.Reach(gantry.TipPoint(tool),contact+Outward*(op.Manual?0:.009f),Outward,tool,Current.part==Keeper);
-            else wrist.gameObject.SetActive(false);
+            selectedServiceTool = tool == "Drill" || tool == "Gripper" || tool == "Probe" ? tool : null;
+            serviceReady = ready;
+            if (selectedServiceTool == null || op.Complete) return ready;
+            var gantry = SurgeryGantryV2Runtime.Current;
+            if (gantry == null) return false;
+            gantry.AimAt(Aim + (Current.part == Keeper ? model.transform.right * .045f : Outward * .09f) + Vector3.up * .17f);
+            return ready && (wrist == null || wrist.ReadyFor(selectedServiceTool, Stage));
+        }
+
+        void PoseWrist(bool active)
+        {
+            var gantry = SurgeryGantryV2Runtime.Current;
+            if (wrist == null || gantry == null) return;
+            var s = Current;
+            string tool = active && !op.Complete ? selectedServiceTool : null;
+            if (tool == null && !wrist.NeedsPose) return;
+            var contact = Aim;
+            var part = model.Part(s.part);
+            var side = part.right;
+            var axis = s.part == New || s.part == Old ? part.TransformDirection(contactNormalLocal) : Outward;
+            bool work = op.Manual && op.RunningCommand?.id == s.id && s.tool == tool;
+            bool unload = work && s.part == Pin && s.id == "swap.withdraw" && op.Progress <= PinFree;
+            Vector3 heel = Vector3.zero;
+            if (unload)
+            {
+                var old = model.Part(Old);
+                if (!supportCached)
+                {
+                    var surface = model.Outside(Old, model.Point(Old, new Vector3(0, -.035f, .008f)), -old.up);
+                    supportLocal = old.InverseTransformPoint(surface);
+                }
+                heel = old.TransformPoint(supportLocal);
+            }
+            supportCached = unload;
+            wrist.Pose(gantry, tool, Stage, serviceReady, contact, axis, side, s.part == Keeper, work, unload, heel);
         }
         public void Mount(SurgeryProcedureRuntime procedure)
         {
@@ -96,7 +133,9 @@ namespace BorderRepair.RepairProps
             bone.localPosition = Vector3.down*(.143914f*artScale);
             root.transform.localScale=Vector3.one*artScale;
             foreach(var renderer in bone.GetComponentsInChildren<Renderer>(true))renderer.forceRenderingOff=true;
-            model=root.AddComponent<MoritaSwapModel>();model.Load();model.BindUpper(upper,bone);
+            var chair = SurgeryTableV2Runtime.Current?.FittedChair;
+            var fittedElbow = chair != null ? chair.JointRotation(SurgeryPatientRuntime.Bone.RightLowerArm, 0f) : Quaternion.identity;
+            model=root.AddComponent<MoritaSwapModel>();model.Load(fittedElbow);model.BindUpper(upper,bone);
             var body=Array.Find(SurgeryPatientRuntime.Current.Patient.GetComponentsInChildren<SkinnedMeshRenderer>(true),r=>r.name=="Morita_Body");
             var fitted=Resources.Load<Mesh>("MoritaSwap/MoritaBodySocket");
             if(body!=null && fitted!=null)body.sharedMesh=fitted;
@@ -115,6 +154,7 @@ namespace BorderRepair.RepairProps
         public void UpdateParts(bool force=false)
         {
             if(model==null)return;
+            model.AlignHinge();
             HideSpare();int stage=Stage;
             var s=Current;float t=stage==Steps.Length?1:op.RunningCommand?.id==s.id?op.Progress:0;
             float frame=Mathf.Lerp(s.start,s.end,t);
@@ -133,23 +173,31 @@ namespace BorderRepair.RepairProps
                 model.Sample(frame,stage,t,op);
             visualStage=stage;sampled=frame;
         }
+        MoritaBedsideView patientView;
+        internal bool PatientViewContains(Vector2 point) => patientView != null && patientView.Contains(point);
+
         void LateUpdate()
         {
             UpdateParts();
             if(hud==null)return;
             bool active=op.Get("scanned")==1 && SurgeryCloseupRuntime.Current?.ShowsInterface==true;
+            PoseWrist(active);
             hud.enabled=active;
+            bool showPatient = active && Stage < 2;
+            if (showPatient && patientView == null) patientView = new MoritaBedsideView(hud);
+            patientView?.Show(showPatient, SurgeryPatientRuntime.Current);
             inspectionLamp.enabled=active && SurgeryGantryV2Runtime.Current.LampOn;
             if(active)inspectionLamp.transform.position=Vector3.Lerp(SurgeryCloseupRuntime.Current.View.transform.position,Aim,.33f)+model.transform.right*.045f;
-            if(!active) { wrist.gameObject.SetActive(false); activeLast=false;hasFocus=false;latch=false;return; }
+            if(!active) { selectedServiceTool=null; serviceReady=false; activeLast=false;hasFocus=false;latch=false;return; }
             activeLast=true;
             int i=Stage;bool done=i==Steps.Length;
             var next=op.Next();var s=Current;
             title.text="B1  /  义体检修     森田  03";
             guide.text=done?"联调通过　黑色二手臂握持稳定":(i+1).ToString("D2")+" / "+Steps.Length+"    "+s.label;
-            hint.text=done?"Esc  返回床边　·　解开束带":next!=null && next.table?
+            hint.text=done?op.FinishHint:next!=null && next.table?
                 (next.id=="lamp.on"?"L  打开手术灯":next.id=="tray.out"?"T  展开器械托盘":next.label):
-                (SurgeryCloseupRuntime.Current.Tool!=s.tool?"按 "+(Array.IndexOf(SurgeryProcedureRuntime.ToolOrder,s.tool)+1)+" 选择"+SurgeryProcedureRuntime.ToolName(s.tool):"对准方框，按住左键")+(op.Manual?"　"+Mathf.RoundToInt(100*op.Progress)+"%":"")+"　　 Esc  返回";
+                (SurgeryCloseupRuntime.Current.Tool!=s.tool?"按 "+(Array.IndexOf(SurgeryProcedureRuntime.ToolOrder,s.tool)+1)+" 选择"+SurgeryProcedureRuntime.ToolName(s.tool):GripHint())+(op.Manual?"　"+Mathf.RoundToInt(100*op.Progress)+"%":"")+"　　 Esc  返回";
+            FitPrompt();
             fill.fillAmount=done?1:(i+(op.Manual?op.Progress:0))/Steps.Length;
             var view=SurgeryCloseupRuntime.Current.View;
             Vector3 v=view.WorldToViewportPoint(Aim);
@@ -157,6 +205,29 @@ namespace BorderRepair.RepairProps
             marker.rectTransform.anchorMin=marker.rectTransform.anchorMax=new Vector2(v.x,v.y);
             marker.color=op.Manual?new Color(.99f,.75f,.34f):new Color(.64f,1,.88f);
         }
+        string GripHint()
+        {
+            if (op.Manual && Current.id == "swap.withdraw" && op.Progress >= PinBinds && op.Progress < PinFree)
+                return "按住左键，向上轻抬";
+            if (op.Manual && Current.id == "swap.fit" && op.Progress >= EarHangs && op.Progress < HolesAligned)
+                return "按住左键，向右轻摆";
+            if (op.Manual && (Current.id == "swap.withdraw" || Current.id == "swap.fit"))
+                return "按住左键";
+            return "对准方框，按住左键";
+        }
+
+        // Capture the pointer when the joint first takes the load. A small drag
+        // drives the joint directly; holding still at contact keeps the pose.
+        internal static float GripProgress(float current, float advance, float contact, float seated,
+            float displacement, float travel)
+        {
+            if (current < contact) return Mathf.Min(contact, current + advance);
+            if (current >= seated) return Mathf.Min(1f, current + advance);
+            return Mathf.Max(current, Mathf.Lerp(contact, seated, Mathf.Clamp01(displacement / travel)));
+        }
+
+        Vector2 screwPressPoint;
+
         internal bool OnPoint(Camera cam,Vector2 pointer)
         {
             var screen=cam.WorldToScreenPoint(Aim);
@@ -173,13 +244,34 @@ namespace BorderRepair.RepairProps
                 var s=Current;var screen=cam.WorldToScreenPoint(Aim);
                 if(screen.z<=0 || Vector2.Distance(pointer,screen)>Mathf.Max(16,Screen.height*.035f))return;
                 if(!op.BeginManual(s.id))return;
+                screwPressPoint = pointer;
             }
             // Once captured, a screw, plug or forearm travels with the end effector.
             // Releasing the mouse still cancels. The drill on a fixed keeper and the
             // electrical grip command need a steady pointer throughout.
             bool stationary=Current.part==Keeper || Current.id=="swap.grip";
-            if(!SurgeryCloseupRuntime.Current.ArmReady || stationary && !OnPoint(cam,pointer))return;
-            op.Advance(Time.deltaTime/Mathf.Max(.1f,op.RunningCommand.seconds));
+            if (!SurgeryCloseupRuntime.Current.ArmReady || wrist?.HasContact == false ||
+                stationary && !OnPoint(cam, pointer)) return;
+            // The bit follows a screw as it backs out. Keep a steady press or track its live point.
+            if (Stage < 2 && Vector2.Distance(pointer,screwPressPoint) > Mathf.Max(16, cam.pixelHeight*.035f) &&
+                !OnPoint(cam,pointer)) return;
+            float advance = Time.deltaTime / Mathf.Max(.1f, op.RunningCommand.seconds);
+            bool unload = Current.id == "swap.withdraw";
+            if (unload || Current.id == "swap.fit")
+            {
+                float contact = unload ? PinBinds : EarHangs;
+                if (op.Progress < contact) dragOrigin = pointer;
+                Vector2 drag = pointer - dragOrigin;
+                float travel = Mathf.Clamp(cam.pixelHeight * .035f, 12f, 42f);
+                op.SetProgress(GripProgress(op.Progress, advance, contact, unload ? PinFree : HolesAligned,
+                    unload ? drag.y : drag.x, travel));
+            }
+            else
+            {
+                if (Stage < 2 && advance > 0 && op.Progress < 1)
+                    SurgeryPatientRuntime.Current?.FeelToolContact();
+                op.Advance(advance);
+            }
             if(op.Progress>=1)latch=true;
         }
         Renderer[] gantryMeshes;
@@ -233,6 +325,15 @@ namespace BorderRepair.RepairProps
             rotation=Quaternion.Slerp(cam.transform.rotation,rotation,k);
             cam.transform.SetPositionAndRotation(point+rotation*(Vector3.back*distance+Vector3.right*(distance*.18f)),rotation);
         }
+        // The prompt is as wide as its longest line, in whichever language.
+        void FitPrompt()
+        {
+            float width=Mathf.Ceil(Mathf.Clamp(Mathf.Max(title.preferredWidth,Mathf.Max(guide.preferredWidth,hint.preferredWidth))+28,485,840));
+            var box=(RectTransform)guide.transform.parent;
+            if(Mathf.Abs(box.sizeDelta.x-width)<.5f) return;
+            box.sizeDelta=new Vector2(width,box.sizeDelta.y);
+            foreach(var line in new[]{title,guide,hint}) line.rectTransform.sizeDelta=new Vector2(width-25,line.rectTransform.sizeDelta.y);
+        }
         void BuildHud()
         {
             var go=new GameObject("Morita service HUD",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler));go.transform.SetParent(transform,false);
@@ -244,13 +345,13 @@ namespace BorderRepair.RepairProps
             var font=UIFontProvider.GetCjkFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
             Text Label(string n,int size,Vector2 pos,Color color)
             {
-                var obj=new GameObject(n,typeof(RectTransform),typeof(Text));var rt=(RectTransform)obj.transform;rt.SetParent(box,false);rt.anchorMin=rt.anchorMax=rt.pivot=new Vector2(0,0);rt.anchoredPosition=pos;rt.sizeDelta=new Vector2(460,32);
+                var obj=new GameObject(n,typeof(RectTransform),typeof(global::BorderRepair.LocalizedText));var rt=(RectTransform)obj.transform;rt.SetParent(box,false);rt.anchorMin=rt.anchorMax=rt.pivot=new Vector2(0,0);rt.anchoredPosition=pos;rt.sizeDelta=new Vector2(460,32);
                 var t=obj.GetComponent<Text>();t.font=font;t.fontSize=size;t.color=color;t.raycastTarget=false;t.alignment=TextAnchor.MiddleLeft;return t;
             }
             title=Label("Patient",14,new Vector2(14,65),new Color(.60f,.83f,.79f));guide=Label("Step",21,new Vector2(14,34),Color.white);hint=Label("Control",15,new Vector2(14,5),new Color(.85f,.88f,.88f));
             var bar=new GameObject("Progress",typeof(RectTransform),typeof(Image));var br=(RectTransform)bar.transform;br.SetParent(box,false);br.anchorMin=new Vector2(0,0);br.anchorMax=new Vector2(1,0);br.pivot=Vector2.zero;br.sizeDelta=new Vector2(0,3);fill=bar.GetComponent<Image>();fill.raycastTarget=false;fill.type=Image.Type.Filled;fill.fillMethod=Image.FillMethod.Horizontal;fill.color=new Color(.49f,.83f,.71f);
             marker=Label("Contact",26,Vector2.zero,Color.white);marker.rectTransform.SetParent(go.transform,false);marker.rectTransform.pivot=new Vector2(.5f,.5f);marker.rectTransform.sizeDelta=new Vector2(46,40);marker.alignment=TextAnchor.MiddleCenter;marker.text="□";hud.enabled=false;
         }
-        void OnDestroy() {if(model!=null)Destroy(model.gameObject);if(hud!=null)Destroy(hud.gameObject);}
+        void OnDestroy() {if(wrist!=null)Destroy(wrist.gameObject);patientView?.Dispose();if(model!=null)Destroy(model.gameObject);if(hud!=null)Destroy(hud.gameObject);}
     }
 }

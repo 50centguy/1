@@ -128,6 +128,31 @@ namespace BorderRepair.TwoNight.Tests
             Assert.IsTrue(TwoNightSave.Exists);
         }
 
+        [Test, Category("BerthStory")]
+        public void PhoneCheckpoint_RestoresReplyAndPendingCallOnContinue()
+        {
+            var state = PlayNight1();
+            state.Phone.completed.Add("rent-n1");
+            state.Phone.flags.Add("told-haruka");
+            state.Phone.pending = "patrol-receiver";
+            state.Phone.line = 2;
+            state.Phone.replied = true;
+            state.Phone.replyTarget = "told";
+            Assert.IsTrue(TwoNightSave.Write(state, out var error), error);
+            TwoNightRun.Clear();
+            var load = TwoNightSave.Read();
+            Assert.AreEqual(SaveStatus.Ok, load.status, load.message);
+            Assert.IsTrue(TwoNightRun.BeginNight2(load.state));
+            var phone = load.state.Phone;
+            CollectionAssert.AreEqual(new[] { "rent-n1" }, phone.completed);
+            CollectionAssert.AreEqual(new[] { "told-haruka" }, phone.flags);
+            Assert.AreEqual("patrol-receiver", phone.pending);
+            Assert.AreEqual(2, phone.line);
+            Assert.IsTrue(phone.replied);
+            Assert.AreEqual("told", phone.replyTarget);
+            Assert.IsEmpty(TwoNightRun.NewGame(eco).Phone.flags);
+        }
+
         [Test]
         public void Save_RoundTrip_AndRepeatedContinue_DoNotAddMoney()
         {

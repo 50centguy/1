@@ -279,6 +279,15 @@ namespace BorderRepair.RepairProps
         public void SetAppearanceOpen(bool open)
         {
             if(!open && RepairPropWorkspaceLayout.AppearanceEditing) RepairPropWorkspaceLayout.CloseAppearance();
+            var booth=RepairPropWorkspaceLayout.SendToPaintBooth;
+            if(open && booth!=null)
+            {
+                // Painting happens at the booth: the tab hands the item over instead of opening an editor here.
+                string why=booth();
+                if(why!=null && owner!=null && owner.Station!=null && owner.Station.View!=null)
+                    owner.Station.View.ShowFeedback(why,FeedbackKind.Warning);
+                open=false;
+            }
             appearanceRequested=open;
             if(TargetPicker!=null) TargetPicker.Hide();
             dirty=true;
@@ -323,6 +332,9 @@ namespace BorderRepair.RepairProps
             }
             Paint(repairMode,!appearance ? Accent:ButtonBg,!appearance ? Color.black:Ink);
             Paint(appearanceMode,appearance ? Accent:ButtonBg,appearance ? Color.black:Ink);
+            var appearanceLabel=appearanceMode.GetComponentInChildren<Text>(true);
+            string appearanceText=RepairPropWorkspaceLayout.SendToPaintBooth!=null ? "去喷涂台":"外观";
+            if(appearanceLabel!=null && appearanceLabel.text!=appearanceText) appearanceLabel.text=appearanceText;
             // Short panel: one line of status, the tools, the actions. The rest folds away behind the toggle.
             bool compact=RepairPropWorkspaceLayout.Compact;
             if(compact && tab!=RepairPropWorkspaceTab.Operate) {tab=RepairPropWorkspaceTab.Operate;dirty=true;}
@@ -391,6 +403,8 @@ namespace BorderRepair.RepairProps
                 bool current=i==(int)phase,done=i<(int)phase || flow.Completed;
                 phaseChips[i].bg.color=current ? Accent:new Color(0,0,0,0);
                 phaseChips[i].text.color=current ? Color.black:done ? Ok:Dim;
+                // the rail is shared by the words' lengths: Japanese and English stage names differ a lot
+                phaseChips[i].bg.GetComponent<LayoutElement>().flexibleWidth=Mathf.Max(1,global::BorderRepair.GameLocalization.Display(phaseChips[i].text.text).Length);
                 phaseRails[i].color=current ? Accent:done ? new Color(Ok.r,Ok.g,Ok.b,.75f):new Color(1f,.62f,.16f,.16f);
             }
             statusTitle.text="当前阶段："+RepairPropWorkflowStatus.Label(phase);
@@ -665,11 +679,20 @@ namespace BorderRepair.RepairProps
         {
             var data=flow.Definition.repairCase;
             Section(content,"顾客");
-            Paragraph(content,14,Ink).text=data.customerName;
+            bool thirdNight = TwoNightRun.Current?.ThirdNightOpen == true && flow.Definition.kind == RepairPropKind.Cartridge;
+            Paragraph(content,14,Ink).text=thirdNight ? "Frankie" : data.customerName;
             Section(content,"诉求");
-            Paragraph(content,14,Ink).text="“"+data.customerStatement+"”";
+            Paragraph(content,14,Ink).text="“"+(thirdNight ? TwoNightCounterDirector.CartridgeIntake : data.customerStatement)+"”";
             Section(content,"物件来历");
             Paragraph(content,13,Ink).text=RepairPropStories.Backstory(flow.Definition.kind);
+            if (thirdNight)
+            {
+                Section(content,"工单备注");
+                Paragraph(content,13,Info).text=TwoNightCounterDirector.CartridgeTerms;
+                Section(content,"预估维修费");
+                Paragraph(content,13,Ink).text=TwoNightCounterDirector.CartridgeOffer(false)+"\n"+TwoNightCounterDirector.CartridgeOffer(true);
+                return;
+            }
             if(!string.IsNullOrEmpty(data.intakeNote)) {Section(content,"工单备注");Paragraph(content,13,Info).text=data.intakeNote;}
             if(data.estimatedRepairCost>0) {Section(content,"预估维修费");Paragraph(content,13,Ink).text=data.estimatedRepairCost.ToString();}
         }
@@ -770,7 +793,7 @@ namespace BorderRepair.RepairProps
         }
         RectTransform Row(Transform parent,int height,float spacing=4)
         {
-            var row=Rect("Row",parent);Size(row,height);
+            var row=Rect("Row",parent);Size(row,height);row.GetComponent<LayoutElement>().preferredHeight=-1;   // at least this tall; grows with its widgets
             var group=row.gameObject.AddComponent<HorizontalLayoutGroup>();group.spacing=spacing;
             group.childControlWidth=group.childControlHeight=true;group.childForceExpandWidth=true;group.childForceExpandHeight=false;return row;
         }
@@ -783,16 +806,17 @@ namespace BorderRepair.RepairProps
         Text Label(Transform parent,string value,int size,float height,Color? color=null)
         {
             var rect=Rect("Label",parent);Size(rect,height);
-            var text=rect.gameObject.AddComponent<Text>();text.font=font;text.fontSize=size;text.text=value;
+            var text=rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>();text.font=font;text.fontSize=size;text.text=value;
             text.supportRichText=false;text.color=color ?? Ink;text.alignment=TextAnchor.MiddleLeft;
-            text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Truncate;text.raycastTarget=false;return text;
+            text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Truncate;text.raycastTarget=false;
+            rect.gameObject.AddComponent<HudFitBox>();return text;
         }
         // Wrapped text whose layout height follows its own preferred height at the column's actual width.
         Text Paragraph(Transform parent,int size,Color color)
         {
             var rect=Rect("Text",parent);
             var element=rect.gameObject.AddComponent<LayoutElement>();element.minHeight=size+4;element.flexibleWidth=1;
-            var text=rect.gameObject.AddComponent<Text>();text.font=font;text.fontSize=size;text.color=color;text.lineSpacing=1.05f;
+            var text=rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>();text.font=font;text.fontSize=size;text.color=color;text.lineSpacing=1.05f;
             text.supportRichText=false;text.alignment=TextAnchor.UpperLeft;
             text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Overflow;text.raycastTarget=false;return text;
         }

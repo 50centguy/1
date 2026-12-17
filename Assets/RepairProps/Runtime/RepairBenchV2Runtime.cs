@@ -46,6 +46,8 @@ namespace BorderRepair.RepairProps
         Light lamp;
         Text crt;
         float nextCrt;
+        Text shelfAmps;
+        float nextAmpSample;
         UnifiedClinicDirector clinic;
         Transform fixtureNeedleV, fixtureNeedleA;
         Quaternion needleRestV, needleRestA;
@@ -70,6 +72,8 @@ namespace BorderRepair.RepairProps
         public bool FixtureLinkLamp => fixtureLedLink != null && fixtureLedLink.enabled;
 
         public GameObject Bench => bench;
+        readonly List<Bounds> toolHomeBounds = new List<Bounds>();
+        internal IReadOnlyList<Bounds> ToolHomeBounds => toolHomeBounds;
         public Bounds ServiceMatBounds { get; private set; }
         public ReceiverServiceManual Manual { get; private set; }
         public int StaticRenderers { get; private set; }
@@ -183,12 +187,18 @@ namespace BorderRepair.RepairProps
             var liveTop = Find(bench.transform, "BV2_Top").GetComponent<Renderer>();
             var fixture = Find(bench.transform, "外部测试仪");
             var fixtureFront = fixture != null ? fixture.InverseTransformDirection(FrontOf(bench.transform)) : Vector3.zero;
-            if (isB1 && art.isLoaded && B1WorkshopAuthoring.FindInScene(art) is { HasPreview: true } authored)
+            var authored = isB1 && art.isLoaded ? B1WorkshopAuthoring.FindInScene(art) : null;
+            if (isB1)
             {
                 var surface = bench.transform.Find(B1WorkshopAuthoring.SurfaceName);
+                var corner = transform.Find("B1 Corner Workshop");
                 var oldPose = new Pose(surface.position, surface.rotation);
                 float oldTop = liveTop.bounds.max.y;
-                authored.ApplyToRuntime(bench.transform, transform);
+                bool fitted = B1LDeskFurniture.Install(bench.transform, corner, false);
+                if (authored && authored.HasPreview) authored.ApplyToRuntime(bench.transform, transform);
+                if (fitted && (!authored || !authored.HasPreview ||
+                    !B1LDeskFurniture.HasBody(authored.transform.Find("维修台本体/" + B1WorkshopAuthoring.SurfaceName))))
+                    B1LDeskFurniture.SeatInRoom(bench.transform, corner);
                 var turn = surface.rotation * Quaternion.Inverse(oldPose.rotation);
                 var oldToNew = Matrix4x4.TRS(surface.position, surface.rotation, Vector3.one) *
                     Matrix4x4.TRS(oldPose.position, oldPose.rotation, Vector3.one).inverse;
@@ -198,7 +208,17 @@ namespace BorderRepair.RepairProps
                     collider.enabled = false;
                     disabled.Add(collider);
                 }
-                GetComponent<B1CornerWorkshop>().PoseAirbrush(null, null);
+                var workshop = GetComponent<B1CornerWorkshop>();
+                workshop.SeatQueueOnFurniture(surface.Find(B1LDeskFurniture.BodyName));
+                workshop.PoseAirbrush(null, null);
+            }
+            if (isB1)
+            {
+                B1CornerWorkshop.SeatWorkingInstruments(bench.transform);
+                B1PegboardLayout.Install(bench.transform);
+                if (authored) authored.ApplyPegboardToRuntime(bench.transform);
+                var meter = Find(bench.transform, "01-ammeter");
+                if (meter) shelfAmps = B1PegboardLayout.CreateReadout(meter);
             }
             benchFront = FrontOf(bench.transform);
             ServiceMatBounds = mat.bounds;
@@ -218,9 +238,13 @@ namespace BorderRepair.RepairProps
                 if (rests != null)
                     foreach (var prop in props)
                     {
-                        if (prop.Kind != RepairBenchPropKind.Tool || !rests.TryGetPose(prop.name, out var pose)) continue;
+                        if (prop.Kind != RepairBenchPropKind.Tool || !rests.TryGetPoint(prop.name, out var point)) continue;
+                        var desk = mat.transform.parent.parent.Find("B1 desk accessories");
+                        if (isB1 && desk) B1CornerWorkshop.SeatHandTool(desk, prop, point);
+                        var pose = new Pose(point.position,point.rotation);
                         var assembly = prop.CradledLoupe ? prop.transform.parent : prop.transform;
                         assembly.SetPositionAndRotation(pose.position, pose.rotation);
+                        if (prop.CradledLoupe) B1BenchOptics.RestOnMat(prop, ServiceMatBounds.max.y);
                         prop.Initialize(benchFront);
                     }
             }
@@ -232,10 +256,35 @@ namespace BorderRepair.RepairProps
                 else { Destroy(Manual); Manual = null; }
             }
             SetupLeads();
+            if (isB1)
+            {
+                GetComponent<B1CornerWorkshop>().ReserveRepairQueue(toolHomeBounds);
+                ReserveServiceTools(mat.transform.parent.parent.Find("B1 desk accessories"));
+                // Record parked visuals before staging can hide a cleaner or move a tool into the hand.
+                foreach (var tool in props.Where(p => p.Kind == RepairBenchPropKind.Tool))
+                {
+                    var meshes = tool.GetComponentsInChildren<MeshRenderer>(true)
+                        .Where(m => m.enabled && !m.forceRenderingOff).ToArray();
+                    if (meshes.Length == 0) continue;
+                    var bounds = meshes[0].bounds;
+                    foreach (var mesh in meshes) bounds.Encapsulate(mesh.bounds);
+                    if (bounds.min.y <= ServiceMatBounds.max.y + .10f)
+                        toolHomeBounds.Add(bounds);
+                }
+            }
             StaticRenderers = V2StaticBatch.Combine(bench, t => t.GetComponent<RepairBenchProp>() != null
                 || t.name.StartsWith("BV2_Tool_Meter_Probe", StringComparison.Ordinal)
                 || t.name.StartsWith("BV2_Fixture_Needle", StringComparison.Ordinal) || t == koi || t == catArm);
             if (isB1 && clinic != null) clinic.EndWorkbenchLayout();
+        }
+
+        public static bool UpgradeLDeskPreview(Transform bench, Transform corner)
+        {
+            var surface = bench.Find(B1WorkshopAuthoring.SurfaceName);
+            if (B1LDeskFurniture.HasBody(surface)) return B1LDeskFurniture.AttachSurfaceGuides(surface);
+            if (!B1LDeskFurniture.Install(bench, corner, true)) return false;
+            B1LDeskFurniture.SeatInRoom(bench, corner);
+            return true;
         }
 
         public static IEnumerable<Renderer> OldBenchRenderers(Transform benchTop)
@@ -267,9 +316,11 @@ namespace BorderRepair.RepairProps
 
         void SetupProps(Vector3 front)
         {
+            var deskShell = bench.transform.Find(B1WorkshopAuthoring.SurfaceName + "/" + B1LDeskFurniture.BodyName);
             foreach (var mesh in bench.GetComponentsInChildren<MeshFilter>(true))
                 // No collider on the 4 mm service mat: parked parts rest on the bench top through it (as with the old mat).
                 if (mesh.GetComponent<Collider>() == null && mesh.sharedMesh != null &&
+                    (!deskShell || !mesh.transform.IsChildOf(deskShell) || mesh.GetComponentInParent<RepairBenchProp>()) &&
                     mesh.name != "BV2_Mat" && mesh.GetComponent<MeshRenderer>() is { enabled: true })
                     mesh.gameObject.AddComponent<MeshCollider>().sharedMesh = mesh.sharedMesh;
             var bulb = Find(bench.transform, "BV2_Lamp_Bulb");
@@ -280,7 +331,8 @@ namespace BorderRepair.RepairProps
             }
             foreach (var prop in bench.GetComponentsInChildren<RepairBenchProp>(true))
             {
-                if (prop.Kind == RepairBenchPropKind.Door)
+                if (!prop.enabled) continue;
+                if (prop.Kind == RepairBenchPropKind.Door && (!deskShell || !prop.transform.IsChildOf(deskShell)))
                 {
                     // Swing the free edge toward the player, whichever way the bench is turned.
                     var far = prop.GetComponentInChildren<Renderer>().bounds.center;
@@ -366,13 +418,29 @@ namespace BorderRepair.RepairProps
             textObject.transform.SetParent(rect, false);
             var textRect = (RectTransform)textObject.transform;
             textRect.anchorMin = Vector2.zero; textRect.anchorMax = Vector2.one; textRect.offsetMin = new Vector2(14, 10); textRect.offsetMax = new Vector2(-14, -10);
-            crt = textObject.AddComponent<Text>();
+            crt = textObject.AddComponent<global::BorderRepair.LocalizedText>();
             crt.font = RepairPropCyberStyle.UiFontOr(UIFontProvider.GetCjkFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf")));
             crt.fontSize = 22; crt.lineSpacing = .95f; crt.color = new Color(.45f, 1f, .62f); crt.alignment = TextAnchor.UpperLeft;
             crt.horizontalOverflow = HorizontalWrapMode.Wrap; crt.verticalOverflow = VerticalWrapMode.Truncate; crt.raycastTarget = false;
             crt.text = "BRS-07 DIAG\n> 待机";
             if (refit) B1PartsDisplay.Format(rect, crt);
+            crtSize = crt.fontSize;
         }
+
+        // The tube cannot grow: its type steps down until the longest line fits, whichever language is on.
+        void FitCrt()
+        {
+            string shown = ((global::BorderRepair.LocalizedText)crt).DisplayText;
+            float room = crt.rectTransform.rect.width;
+            if (shown == crtShown && Mathf.Abs(room - crtRoom) < .5f) return;
+            crtShown = shown; crtRoom = room;
+            crt.fontSize = crtSize;
+            float wide = crt.preferredWidth;
+            if (wide > room && room > 1) crt.fontSize = Mathf.Max(14, Mathf.FloorToInt(crtSize * room / wide));
+        }
+        int crtSize = 22;
+        float crtRoom;
+        string crtShown;
 
         void Update()
         {
@@ -402,6 +470,7 @@ namespace BorderRepair.RepairProps
             {
                 nextCrt = Time.unscaledTime + .25f;
                 crt.text = CrtLines(bridge);
+                FitCrt();
             }
             DriveFixture(bridge);
             AnimateTrinkets();
@@ -414,8 +483,37 @@ namespace BorderRepair.RepairProps
         bool Cleaning => cleaning != null && cleaning.Cleaning;
         public bool StagedCleaning => cleaning != null && cleaning.StagedCleaning;
 
+        // Late-appearing marine tools need guaranteed homes even when the rear cover is already parked.
+        readonly Dictionary<BorderRepair.Cleaning.CleanMethod, Pose> serviceHomes =
+            new Dictionary<BorderRepair.Cleaning.CleanMethod, Pose>();
+
+        void ReserveServiceTools(Transform desk)
+        {
+            void Reserve(BorderRepair.Cleaning.CleanMethod method, float x, float z, float width, float depth, float yaw)
+            {
+                var center = desk.TransformPoint(new Vector3(x, 0, z));
+                center.y = ServiceMatBounds.max.y;
+                serviceHomes[method] = new Pose(center, desk.rotation * Quaternion.Euler(0, yaw, 0));
+                var across = desk.right * width;
+                var back = desk.forward * depth;
+                toolHomeBounds.Add(new Bounds(center, new Vector3(Mathf.Abs(across.x) + Mathf.Abs(back.x),
+                    .03f, Mathf.Abs(across.z) + Mathf.Abs(back.z))));
+            }
+            Reserve(BorderRepair.Cleaning.CleanMethod.Tweezers, -.052f,-.234f,.136f,.039f,90);
+            Reserve(BorderRepair.Cleaning.CleanMethod.WaterCloth, .064f,-.206f,.068f,.059f,0);
+        }
+
         internal void RegisterServiceTool(RepairBenchProp prop)
         {
+            if (serviceHomes.TryGetValue(prop.Method, out var home))
+            {
+                prop.transform.rotation = home.rotation;
+                Physics.SyncTransforms();
+                var hit = prop.GetComponent<Collider>().bounds;
+                var mesh = prop.GetComponent<MeshRenderer>().bounds;
+                prop.transform.position += home.position - new Vector3(hit.center.x,mesh.min.y-.0006f,hit.center.z);
+                Physics.SyncTransforms();
+            }
             prop.Initialize(benchFront);
             props.Add(prop);
             trayOrder = null;
@@ -435,7 +533,7 @@ namespace BorderRepair.RepairProps
                 if (!prop.IsCleaner) continue;
                 bool visible = cleaning.CanUseMethod(prop.Method);
                 if (visible == prop.gameObject.activeSelf) continue;
-                if (!visible) prop.PutBack();
+                if (!visible) prop.PutBack(true);
                 prop.gameObject.SetActive(visible);
                 trayOrder = null;
             }
@@ -469,7 +567,7 @@ namespace BorderRepair.RepairProps
             else if (atBench && bridge.CanInteract)
                 held = props.FirstOrDefault(p => p.LoupeRequested);
             foreach (var prop in props)
-                if (prop.Kind == RepairBenchPropKind.Tool && prop != held) prop.PutBack();
+                if (prop.Kind == RepairBenchPropKind.Tool && prop != held) prop.PutBack(held != null);
             HeldTool = held;
             if (held == null) { rightArmed = false; return; }
             var camera = station.Inspector.ViewCamera;
@@ -507,7 +605,7 @@ namespace BorderRepair.RepairProps
                 if (other != null && other.Kind == RepairBenchPropKind.Tool)
                 {
                     cleaning.SetCleaning(false);
-                    if (!Cleaning) { held.PutBack(); HeldTool = null; other.Activate(bridge); return; }
+                    if (!Cleaning) { held.PutBack(true); HeldTool = null; other.Activate(bridge); return; }
                 }
             }
             bool busy = bridge.Gesture != null && bridge.Gesture.Busy;
@@ -588,6 +686,11 @@ namespace BorderRepair.RepairProps
             needleV = Mathf.Lerp(needleV, power ? 1 : 0, t);
             float load = power && link ? .55f + .08f * Mathf.Sin(Time.unscaledTime * 2.3f) + .03f * Mathf.Sin(Time.unscaledTime * 11f) : 0f;
             needleA = Mathf.Lerp(needleA, load, t);
+            if (shelfAmps && Time.unscaledTime >= nextAmpSample)
+            {
+                nextAmpSample = Time.unscaledTime + .2f;
+                shelfAmps.text = power ? (link ? needleA : 0f).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " A" : "STBY";
+            }
             fixtureNeedleV.localRotation = needleRestV * Quaternion.AngleAxis(Mathf.Lerp(-45, 35, needleV), needleAxisV);
             fixtureNeedleA.localRotation = needleRestA * Quaternion.AngleAxis(Mathf.Lerp(-45, 45, needleA), needleAxisA);
             if (fixtureLedPower != null) fixtureLedPower.enabled = power;

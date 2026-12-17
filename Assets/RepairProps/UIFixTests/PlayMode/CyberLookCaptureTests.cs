@@ -355,22 +355,22 @@ namespace BorderRepair.RepairProps.UI.Tests
             cam.transform.position = at + npcs.Customer.ModelForward * .9f + Vector3.up * 1.45f; cam.transform.LookAt(at + Vector3.up * 1.38f);
             yield return Shoot("33-customer-close", cam);
 
-            // A call: rings, picks up, the caller's live portrait talks, the line types out.
+            // A call: rings, picks up, the caller's contact photo stays visible, the line types out.
             var calls = ClinicCallRuntime.Current;
             Assert.That(calls != null, Is.True);
             Assert.That(calls.Begin("rent-n1", true), Is.True);
             Assert.That(calls.Ringing, Is.True);
             for (int i = 0; i < 20; i++) yield return null;
             yield return Shoot("34-call-ringing", room);
+            var portrait = calls.Card.Find("Feed/Portrait").GetComponent<UnityEngine.UI.RawImage>();
+            var photo = Resources.Load<Texture2D>("CallPhotos/Kasumi");
+            Assert.That(photo, Is.Not.Null);
+            Assert.That(portrait.texture, Is.SameAs(photo));
             calls.Pickup();
             yield return null;
             StringAssert.StartsWith("美代子", calls.Subtitle);
-            var booth = npcs.BoothNpc("Kasumi");
-            Assert.That(booth != null && booth.gameObject.activeSelf, Is.True, "The caller's portrait booth renders while on the line.");
-            Assert.That(calls.Card.GetComponentInChildren<UnityEngine.UI.RawImage>().texture, Is.Not.Null);
-            bool talked = false;
-            for (float t = 0; t < .6f && !talked; t += Time.unscaledDeltaTime) { talked |= booth.MouthOpen; yield return null; }
-            Assert.That(talked, Is.True, "The caller's mouth moves while the line plays.");
+            Assert.That(portrait.texture, Is.SameAs(photo));
+            Assert.That(npcs.BoothNpc("Kasumi"), Is.Null);
             calls.Advance();
             yield return new WaitForSecondsRealtime(.9f);
             yield return Shoot("35-call-talking", room);

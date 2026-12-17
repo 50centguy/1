@@ -35,6 +35,7 @@ namespace BorderRepair.RepairProps
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetGuide() => GuideHidden = false;
         float tagRight, bandTop;
+        bool cornerFree;
         string anaKey, anaLineKey;
         (int, int, int, int) clockShown = (-1, -1, -1, -1);
         readonly Vector3[] corners = new Vector3[8];
@@ -135,7 +136,7 @@ namespace BorderRepair.RepairProps
             chipImage = chip.gameObject.AddComponent<Image>(); chipImage.raycastTarget = false; chipImage.color = RepairPropCyberStyle.Amber;
             var chipLabel = (RectTransform)new GameObject("Text", typeof(RectTransform)).transform; chipLabel.SetParent(chip, false);
             chipLabel.anchorMin = Vector2.zero; chipLabel.anchorMax = Vector2.one; chipLabel.offsetMin = chipLabel.offsetMax = Vector2.zero;
-            chipText = chipLabel.gameObject.AddComponent<Text>(); chipText.font = font; chipText.fontSize = 13; chipText.alignment = TextAnchor.MiddleCenter;
+            chipText = chipLabel.gameObject.AddComponent<global::BorderRepair.LocalizedText>(); chipText.font = font; chipText.fontSize = 13; chipText.alignment = TextAnchor.MiddleCenter;
             chipText.color = Color.black; chipText.raycastTarget = false; chipText.supportRichText = false;
             var iconRect = (RectTransform)new GameObject("Icon", typeof(RectTransform)).transform; iconRect.SetParent(header, false);
             stepIcon = iconRect.gameObject.AddComponent<Image>(); stepIcon.raycastTarget = false;
@@ -155,7 +156,7 @@ namespace BorderRepair.RepairProps
         /// <summary>Plays the analysis on <paramref name="target"/>: cyan for a look, green / amber for a reading.</summary>
         public void Analyze(string target, string title, string body, Color colour, string icon, bool wave)
         {
-            anaTarget = target; anaTitle = title; anaBody = Wrap(body, 22); anaColour = colour; anaIcon = icon; anaWave = wave;
+            anaTarget = target; anaTitle = title; anaBody = Wrap(global::BorderRepair.GameLocalization.Display(body), 22); anaColour = colour; anaIcon = icon; anaWave = wave;
             anaAt = Time.unscaledTime;
             anaKey = "ana:" + anaAt; anaLineKey = "analine:" + anaAt;
         }
@@ -247,6 +248,7 @@ namespace BorderRepair.RepairProps
             if (tag.anchoredPosition.x < rect.xMax + 20)
                 tag.anchoredPosition = new Vector2(Mathf.Max(4, rect.xMin - 34 - tag.sizeDelta.x), tag.anchoredPosition.y);
             bool left = tag.anchoredPosition.x < rect.xMin;
+            ClearOfCallouts(tag);
             var anchor = tag.anchoredPosition;
             Leader(new Vector2(left ? rect.xMin : rect.xMax, rect.center.y), new Vector2(left ? anchor.x + tag.sizeDelta.x : anchor.x, anchor.y - 8), ink, anaLineKey);
             if (!anaWave) return;
@@ -355,7 +357,8 @@ namespace BorderRepair.RepairProps
             if (order == null) return;
             // Is the pointer at the tray? (on a tool, or inside the block the tools cover on screen)
             trayShown.Clear();
-            Rect zone = default; bool any = false;
+            var pointer = RepairInput.PointerPosition / scale;
+            bool nearTool = false;
             for (int i = 0; i < order.Count; i++)
             {
                 var prop = order[i];
@@ -363,11 +366,9 @@ namespace BorderRepair.RepairProps
                 trayShown.Add((i, prop, r));
                 // The B1 optics flank the receiver. Their gap is the work area.
                 if (prop.CradledLoupe || prop.StationaryMeter) continue;
-                zone = any ? Rect.MinMaxRect(Mathf.Min(zone.xMin, r.xMin), Mathf.Min(zone.yMin, r.yMin), Mathf.Max(zone.xMax, r.xMax), Mathf.Max(zone.yMax, r.yMax)) : r;
-                any = true;
+                nearTool |= Grow(r, 14).Contains(pointer);
             }
-            var pointer = RepairInput.PointerPosition / scale;
-            TrayOpen = HoveredProp != null && HoveredProp.Kind == RepairBenchPropKind.Tool || any && Grow(zone, 24).Contains(pointer) && !RepairInput.PointerOverUI;
+            TrayOpen = HoveredProp != null && HoveredProp.Kind == RepairBenchPropKind.Tool || nearTool && !RepairInput.PointerOverUI;
             foreach (var (i, prop, r) in trayShown)
             {
                 if (prop.Lifted || prop == HoveredProp || prop == ToolToTake) continue;
@@ -376,6 +377,7 @@ namespace BorderRepair.RepairProps
                 {
                     var spot = new Rect(r.center.x - 12, r.yMax + 2, 36, 18);
                     if (AnyOverlap(trayRects, spot)) continue;   // a louder tag already stands here
+                    trayRects.Add(spot);
                     // At rest each tool is one small point: its key and pictogram, no box, no leader.
                     Tag(new Vector2(r.center.x - 12, r.yMax + 2), (i < Numbers.Length ? Numbers[i] : (i + 1).ToString()), RepairPropCyberStyle.Amber, 12, TextAnchor.LowerLeft, false, VisorIcons.Prop(prop));
                     continue;
@@ -393,6 +395,76 @@ namespace BorderRepair.RepairProps
         }
         readonly List<(int index, RepairBenchProp prop, Rect rect)> trayShown = new List<(int, RepairBenchProp, Rect)>();
         readonly List<Rect> trayRects = new List<Rect>();
+        // Labels placed this frame that a later, quieter window should not cover (the next-step and selection tags).
+        readonly List<Rect> calloutRects = new List<Rect>();
+
+        // Windows standing over the view this frame (the assistant, a call, menus), in this canvas's units.
+        readonly List<Rect> windowRects = new List<Rect>();
+        HudWindowDrag[] windowCache;
+        float windowCacheUntil;
+        readonly Vector3[] windowCorners = new Vector3[4];
+
+        void CollectWindows(float scale)
+        {
+            windowRects.Clear();
+            if (windowCache == null || Time.unscaledTime >= windowCacheUntil)
+            {
+                windowCache = FindObjectsByType<HudWindowDrag>(FindObjectsSortMode.None);
+                windowCacheUntil = Time.unscaledTime + 1f;
+            }
+            foreach (var drag in windowCache)
+            {
+                var window = drag != null ? drag.window : null;
+                if (window == null || !window.gameObject.activeInHierarchy) continue;
+                var host = window.GetComponentInParent<Canvas>();
+                if (host == null || !host.enabled || host.rootCanvas.targetDisplay != 0 || host.rootCanvas.renderMode != RenderMode.ScreenSpaceOverlay) continue;
+                var group = window.GetComponentInParent<CanvasGroup>();
+                if (group != null && group.alpha < .05f) continue;
+                window.GetWorldCorners(windowCorners);
+                var min = (Vector2)windowCorners[0] / scale; var max = (Vector2)windowCorners[2] / scale;
+                windowRects.Add(new Rect(min.x - 4, min.y - 4, max.x - min.x + 8, max.y - min.y + 30));   // + the title bar above
+            }
+        }
+
+        // A label that would sit under a window moves below its object, then beside it; it stays put if neither is clear.
+        void OutOfWindows(RectTransform tag, Rect anchor)
+        {
+            if (!AnyOverlap(windowRects, RectOf(tag))) return;
+            var start = tag.anchoredPosition;
+            var size = tag.sizeDelta;
+            float lowY = anchor.yMin - 6 - size.y + tag.pivot.y * size.y;
+            tag.anchoredPosition = new Vector2(start.x, lowY);
+            if (lowY - tag.pivot.y * size.y > bandTop + 2 && !AnyOverlap(windowRects, RectOf(tag))) return;
+            tag.anchoredPosition = new Vector2(anchor.xMax + 8, anchor.center.y - size.y * .5f + tag.pivot.y * size.y);
+            if (!AnyOverlap(windowRects, RectOf(tag)) && RectOf(tag).xMax < tagRight) return;
+            tag.anchoredPosition = start;
+        }
+
+        static Rect RectOf(RectTransform t)
+        {
+            var size = t.sizeDelta;
+            return new Rect(t.anchoredPosition - Vector2.Scale(t.pivot, size), size);
+        }
+
+        // Moves a read-out window up or down, a step at a time, until it covers no tag already placed this frame.
+        void ClearOfCallouts(RectTransform tag)
+        {
+            var start = tag.anchoredPosition;
+            var box = RectOf(tag);
+            box = new Rect(box.x - 3, box.y - 3, box.width + 6, box.height + 6);
+            if (!AnyOverlap(calloutRects, box) && !AnyOverlap(trayRects, box) && !AnyOverlap(windowRects, box)) return;
+            float step = box.height * .5f + 6f, top = root.rect.height - 110f;
+            for (int k = 1; k <= 8; k++)
+            {
+                float dy = (k % 2 == 1 ? -1f : 1f) * step * ((k + 1) / 2);
+                var moved = new Rect(box.x, box.y + dy, box.width, box.height);
+                if (moved.yMin < bandTop + 4f || moved.yMax > top) continue;
+                if (AnyOverlap(calloutRects, moved) || AnyOverlap(trayRects, moved) || AnyOverlap(windowRects, moved)) continue;
+                tag.anchoredPosition = start + new Vector2(0f, dy);
+                return;
+            }
+        }
+
         static bool AnyOverlap(List<Rect> rects, Rect r) { foreach (var o in rects) if (o.Overlaps(r)) return true; return false; }
         static readonly string[] Numbers = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" };
         readonly Dictionary<RepairBenchProp, (int index, string text)> trayNames = new Dictionary<RepairBenchProp, (int, string)>();
@@ -459,7 +531,7 @@ namespace BorderRepair.RepairProps
             float age = now - stepAt;
             bool ticking = doneLabel != null && age < DoneSeconds;
             float fresh = ticking ? age : age - (doneLabel != null ? DoneSeconds : 0);   // seconds the shown line has been up
-            string shown = ticking ? "✓ " + doneLabel : main, shownSub = ticking ? "" : sub;
+            string shown = ticking ? doneLabel : main, shownSub = ticking ? "" : sub;
             if (stepText.text != shown) stepText.text = shown;
             if (stepSub.text != shownSub) stepSub.text = shownSub;
             var ink = ticking ? RepairPropCyberStyle.Ok : id == "wait" ? RepairPropCyberStyle.Warn : RepairPropCyberStyle.Amber;
@@ -648,7 +720,7 @@ namespace BorderRepair.RepairProps
         {
             var rect = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
             rect.SetParent(root, false);
-            var text = rect.gameObject.AddComponent<Text>();
+            var text = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             text.font = font; text.fontSize = size; text.alignment = anchor; text.color = color; text.raycastTarget = false;
             text.supportRichText = false; text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;
             var shadow = rect.gameObject.AddComponent<Shadow>(); shadow.effectColor = new Color(0, 0, 0, .9f); shadow.effectDistance = new Vector2(1, -1);
@@ -672,7 +744,8 @@ namespace BorderRepair.RepairProps
             if (show) Draw();
             // The short HUD drops the visor's decorative read-outs; the tutorial's own card replaces the guide band.
             bool readouts = !RepairPropWorkspaceLayout.Compact, guide = !GuideHidden;
-            visorId.enabled = clock.enabled = ticker.enabled = readouts;
+            visorId.enabled = clock.enabled = readouts && (cornerFree || !guide);
+            ticker.enabled = readouts;
             readout.enabled = false;   // the test list is in the order window; the top of the view belongs to the step header
             if (hintBand.gameObject.activeSelf != guide) hintBand.gameObject.SetActive(guide);
             hint.enabled = false; controls.enabled = guide;   // the hint's words live in the step header now
@@ -708,6 +781,8 @@ namespace BorderRepair.RepairProps
             var panel = owner.ContextPanel != null && owner.ContextPanel.Visible ? owner.ContextPanel.PanelRectTransform : null;
             float right = size.x - (panel != null ? (panel.rect.width + 16) * owner.ContextPanel.Shown : 0);
             tagRight = right - 6;
+            calloutRects.Clear();
+            CollectWindows(scale);
 
             // The step header and the visor's frame stand on the view the column leaves for good; they do not follow its slides.
             float headRight = size.x - (panel != null ? Mathf.Max(0, owner.ContextPanel.Docked) : 0);
@@ -758,7 +833,7 @@ namespace BorderRepair.RepairProps
                 if (!later)
                 {
                     Leader(new Vector2(box.xMax, box.yMax), anchor + new Vector2(0, -6), color, Key("nextline:", next.target));
-                    Tag(anchor, "▶ " + next.label, color, 13, TextAnchor.LowerLeft, true, VisorIcons.Command(next));   // where; the header says what and with which tool
+                    calloutRects.Add(RectOf(Tag(anchor, "▶ " + next.label, color, 13, TextAnchor.LowerLeft, true, VisorIcons.Command(next))));   // where; the header says what and with which tool
                 }
             }
 
@@ -782,7 +857,7 @@ namespace BorderRepair.RepairProps
                     leaderEnd = anchor + new Vector2(0, -32);
                 }
                 Leader(from, leaderEnd, RepairPropCyberStyle.Amber, Key("selline:", owner.SelectedTarget));
-                Tag(anchor, "▣ " + (node != null ? node.displayName : owner.SelectedTarget) + "\n" + state, RepairPropCyberStyle.Amber, 12, TextAnchor.UpperLeft, true);
+                calloutRects.Add(RectOf(Tag(anchor, "▣ " + (node != null ? node.displayName : owner.SelectedTarget) + "\n" + state, RepairPropCyberStyle.Amber, 12, TextAnchor.UpperLeft, true)));
             }
 
             // Pointer: corner marks on the part and its name right at the cursor (one box, never the whole wire structure).
@@ -841,6 +916,7 @@ namespace BorderRepair.RepairProps
                     if (prop.Kind == RepairBenchPropKind.Tool && prop.Lifted && !prop.InHand && prop != HoveredProp && ProjectRenderers(camera, RenderersOf(prop), scale, out var toolRect))
                     {
                         var heldTag = Tag(new Vector2(toolRect.xMin, toolRect.yMax + 8), "手持 · " + ShortName(prop), RepairPropCyberStyle.Dim, 10, TextAnchor.LowerLeft, false, VisorIcons.Prop(prop));
+                        OutOfWindows(heldTag, toolRect);
                         trayRects.Add(new Rect(heldTag.anchoredPosition - new Vector2(3, 2), heldTag.sizeDelta + new Vector2(6, 4)));
                     }
 
@@ -855,6 +931,7 @@ namespace BorderRepair.RepairProps
                         var buy = RepairPropCyberStyle.Amber; buy.a = pulse;
                         if (OrientedBox(FiltersOf(prop), prop.transform, 1.15f)) LockBox(camera, scale, buy, .3f, Key("buy:", prop.name));
                         var buyTag = Tag(new Vector2(termRect.xMin, termRect.yMax + 8), "缺件 ▶ 点这台电脑采购", buy, 12, TextAnchor.LowerLeft, true, VisorIcons.Get("chip"));
+                        OutOfWindows(buyTag, termRect);
                         trayRects.Add(new Rect(buyTag.anchoredPosition - new Vector2(3, 2), buyTag.sizeDelta + new Vector2(6, 4)));
                     }
                     else Tag(new Vector2(termRect.center.x - 24, termRect.yMax + 2), "配件采购", RepairPropCyberStyle.Dim, 10, TextAnchor.LowerLeft, false, VisorIcons.Get("chip"));
@@ -872,7 +949,7 @@ namespace BorderRepair.RepairProps
                     ToolToTake = prop;
                     var take = VisorIcons.PropColor(prop); take.a = pulse;
                     if (OrientedBox(FiltersOf(prop), prop.transform, 1.1f)) LockBox(camera, scale, take, .3f, Key("take:", prop.name));
-                    if (prop != HoveredProp) { var takeTag = Tag(new Vector2(takeRect.xMin, takeRect.yMax + 8), "拿这个 ▶ " + prop.Label, take, 12, TextAnchor.LowerLeft, true, VisorIcons.Prop(prop)); trayRects.Add(new Rect(takeTag.anchoredPosition - new Vector2(3, 2), takeTag.sizeDelta + new Vector2(6, 4))); }
+                    if (prop != HoveredProp) { var takeTag = Tag(new Vector2(takeRect.xMin, takeRect.yMax + 8), "拿这个 ▶ " + prop.Label, take, 12, TextAnchor.LowerLeft, true, VisorIcons.Prop(prop)); OutOfWindows(takeTag, takeRect); trayRects.Add(new Rect(takeTag.anchoredPosition - new Vector2(3, 2), takeTag.sizeDelta + new Vector2(6, 4))); }
                 }
             if (bench != null) TrayLabels(camera, scale, bench);
 
@@ -906,6 +983,8 @@ namespace BorderRepair.RepairProps
             Header(next, step, batch != null, headRight, size, camera, scale);
             Analysis(camera, scale);
             Place(controls.rectTransform, new Vector2(right / 2, 20), new Vector2(Mathf.Min(right - 60, 760), 20));
+            // The corner read-outs only where the legend (as wide as its words, in whichever language) leaves them room.
+            cornerFree = (right - hintBand.sizeDelta.x) / 2 > 22 + Mathf.Max(visorId.preferredWidth, clock.preferredWidth) + 8;
         }
 
         static void Place(RectTransform rect, Vector2 bottomCentre, Vector2 size)
@@ -1087,7 +1166,7 @@ namespace BorderRepair.RepairProps
             bool any = false; Vector2 min = default, max = default;
             foreach (var renderer in renderers)
             {
-                if (renderer == null || !renderer.enabled) continue;
+                if (renderer == null || !renderer.enabled || renderer.forceRenderingOff || !renderer.gameObject.activeInHierarchy) continue;
                 var b = renderer.bounds;
                 for (int i = 0; i < 8; i++)
                 {
@@ -1175,7 +1254,7 @@ namespace BorderRepair.RepairProps
                 var label = (RectTransform)new GameObject("Text", typeof(RectTransform)).transform;
                 label.SetParent(rect, false);
                 label.anchorMin = Vector2.zero; label.anchorMax = Vector2.one; label.offsetMin = new Vector2(7, 3); label.offsetMax = new Vector2(-7, -3);
-                var t = label.gameObject.AddComponent<Text>(); t.font = font; t.raycastTarget = false; t.supportRichText = false;
+                var t = label.gameObject.AddComponent<global::BorderRepair.LocalizedText>(); t.font = font; t.raycastTarget = false; t.supportRichText = false;
                 label.gameObject.AddComponent<HudTypeOn>().charsPerSecond = 260;
                 var shadow = label.gameObject.AddComponent<Shadow>(); shadow.effectColor = new Color(0, 0, 0, .85f); shadow.effectDistance = new Vector2(1, -1);
                 t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;

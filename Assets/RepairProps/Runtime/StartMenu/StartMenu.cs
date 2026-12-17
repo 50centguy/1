@@ -132,7 +132,8 @@ namespace BorderRepair.RepairProps
             string time = System.DateTime.TryParse(s.savedAtUtc, null, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at.ToLocalTime().ToString("MM-dd HH:mm") : "";
             return new StartMenuView.Save
             {
-                kind = StartMenuView.SaveKind.Ok, order = s.unit07WorkOrderId, time = time, cash = s.Cash, rent = s.rent, due = s.rentDueNight, shortfall = s.RentShortfall,
+                kind = StartMenuView.SaveKind.Ok, phase = s.phase, privateRepair = s.privateRepair,
+                order = s.unit07WorkOrderId, time = time, cash = s.Cash, rent = s.rent, due = s.rentDueNight, shortfall = s.RentShortfall,
             };
         }
 

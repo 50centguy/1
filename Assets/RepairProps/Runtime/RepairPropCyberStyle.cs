@@ -149,7 +149,7 @@ namespace BorderRepair.RepairProps
         {
             var rect = (RectTransform)new GameObject("Caption", typeof(RectTransform)).transform;
             rect.SetParent(parent, false);
-            var text = rect.gameObject.AddComponent<Text>();
+            var text = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             text.font = font; text.fontSize = size; text.color = color; text.text = value; text.alignment = anchor;
             text.raycastTarget = false; text.supportRichText = false;
             text.horizontalOverflow = HorizontalWrapMode.Overflow; text.verticalOverflow = VerticalWrapMode.Overflow;

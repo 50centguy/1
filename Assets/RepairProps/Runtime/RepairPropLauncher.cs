@@ -50,6 +50,20 @@ namespace BorderRepair.RepairProps
         public static string ReturnScenePath { get; private set; }
 
         static string resumeClinic;
+        static TwoNightState newStoryRun;
+        public static bool ConsumeNewStory(Scene scene)
+        {
+            if (scene.path != Berth04Playable.PlayableClinicScene) return false;
+            bool requested = newStoryRun != null && newStoryRun == TwoNightRun.Current;
+            newStoryRun = null;
+            return requested;
+        }
+
+        static void OpenNewBerth()
+        {
+            newStoryRun = TwoNightRun.Current;
+            Return(Berth04Playable.EntryScene);
+        }
         readonly List<Behaviour> pausedInputs = new List<Behaviour>();
         FirstPersonWalker menuWalker;
         System.Func<bool> menuCursorRequest;
@@ -58,8 +72,9 @@ namespace BorderRepair.RepairProps
         CursorLockMode playCursor;
         bool playCursorVisible;
 
-        public static bool Resuming(Scene scene) =>
-            scene.path == resumeClinic && TwoNightRun.Current?.phase == TwoNightPhase.Night2Open;
+        internal static bool ResumedNight => TwoNightRun.Current?.night >= 2;
+
+        public static bool Resuming(Scene scene) => scene.path == resumeClinic && ResumedNight;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetHooks()
@@ -68,6 +83,7 @@ namespace BorderRepair.RepairProps
             TwoNightMenu.LoadClinicVariant = null;
             Current = null;
             ReturnScenePath = resumeClinic = null;
+            newStoryRun = null;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -82,18 +98,23 @@ namespace BorderRepair.RepairProps
             string path = ReturnScenePath;
             if (checkpoint)
             {
-                switch (TwoNightRun.Current.clinicOrigin)
+                // A checkpoint has its own origin. The live room belongs only to the menu visit.
+                ReturnScenePath = null;
+                resumeClinic = null;
+                path = TwoNightRun.Current.clinicOrigin switch
                 {
-                    case ClinicOrigin.Berth04: path = Berth04Playable.EntryScene; break;
-                    case ClinicOrigin.RepairProps: path = ScenePath; break;
-                }
+                    ClinicOrigin.Berth04 => Berth04Playable.EntryScene,
+                    ClinicOrigin.RepairProps => ScenePath,
+                    _ => null // Let TwoNightMenu load its original scene for legacy saves.
+                };
             }
             if (path == null || !CanLoad(path) || (path == Berth04Playable.EntryScene &&
                 (!CanLoad(Berth04Playable.PlayableClinicScene) || !CanLoad(Berth04Playable.DistrictScene)))) return false;
 
             resumeClinic = checkpoint ? (path == Berth04Playable.EntryScene ? Berth04Playable.PlayableClinicScene : path) : null;
             ReturnScenePath = null;
-            Return(path);
+            if (!checkpoint && path == Berth04Playable.EntryScene) OpenNewBerth();
+            else Return(path);
             return true;
         }
 
@@ -112,7 +133,7 @@ namespace BorderRepair.RepairProps
                 menu.NewButton.transform.parent.Find("EnterBerthClinic") != null) return;
             if (CanLoad(Berth04Playable.EntryScene) && CanLoad(Berth04Playable.PlayableClinicScene) &&
                 CanLoad(Berth04Playable.DistrictScene))
-                menu.OfferBerthClinic(() => Return(Berth04Playable.EntryScene));
+                menu.OfferBerthClinic(OpenNewBerth);
         }
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -143,7 +164,7 @@ namespace BorderRepair.RepairProps
             // Also support callers that load the shared clinic directly from its menu.
             if (scene.name == TwoNightScenes.Clinic && ReturnScenePath != null && CanLoad(ReturnScenePath))
             {
-                if (LoadFromMenu(TwoNightRun.Current?.phase == TwoNightPhase.Night2Open))
+                if (LoadFromMenu(ResumedNight))
                     return;
             }
             if (mode == LoadSceneMode.Single && scene.name != TwoNightScenes.ClinicMenu)
@@ -403,7 +424,7 @@ namespace BorderRepair.RepairProps
             if (directorMenuGroup != null && directorMenuGroup.alpha > 0) directorMenuGroup.alpha = 0;
             if (show) Tab(); else iconIn = 0;
             if (!open) return;
-            bool can = shop != null && shop.CanOpen;
+            bool can = shop != null && shop.CanOpen && !Berth04Opening.Active;   // the opening keeps the parts terminal's window hidden
             shopEntry.interactable = can;
             shopNote.text = can ? "▶" : "暂不可用";
             if (open && global::BorderRepair.Controls.EscapeRouter.Pressed(global::BorderRepair.Controls.EscapeRouter.Layer.Menu)) Toggle(false);

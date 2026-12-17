@@ -198,7 +198,7 @@ namespace BorderRepair.RepairProps
                     Label(root, p.Name, 18, 88, -6, 250, 26);
                     Label(root, p.Id.ToUpperInvariant() + "  //  " + p.Category, 11, 88, -32, 250, 18, Dim, mono);
                     var row = new ProductRow { product = p, root = root.gameObject, frame = rowFrame };
-                    row.compatible = Label(root, p.Compatibility, 12, 88, -54, 300, 22, Dim);
+                    row.compatible = Label(root, p.Compatibility, 12, 88, -54, 390, 22, Dim);
                     row.stock = Label(root, "", 12, 350, -14, 130, 54, Dim, mono);
                     Label(root, p.Price.ToString(), 22, 486, -12, 64, 32, Hot, mono).alignment = TextAnchor.MiddleRight;
                     Label(root, "CR/件", 11, 552, -20, 40, 18, Dim);
@@ -460,7 +460,7 @@ namespace BorderRepair.RepairProps
         Text Label(Transform parent, string text, int size, float x, float y, float width, float height, Color? color = null, Font face = null)
         {
             var r = Rect("Label", parent); Position(r, x, y, width, height);
-            var label = r.gameObject.AddComponent<Text>(); label.font = face != null ? face : font; label.fontSize = size; label.color = color ?? Ink;
+            var label = r.gameObject.AddComponent<global::BorderRepair.LocalizedText>(); label.font = face != null ? face : font; label.fontSize = size; label.color = color ?? Ink;
             label.text = text; label.raycastTarget = false; label.supportRichText = false; label.alignment = TextAnchor.MiddleLeft;
             label.horizontalOverflow = HorizontalWrapMode.Wrap; label.verticalOverflow = VerticalWrapMode.Truncate; return label;
         }

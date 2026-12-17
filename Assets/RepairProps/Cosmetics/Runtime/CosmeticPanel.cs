@@ -284,9 +284,11 @@ namespace BorderRepair.RepairProps.Cosmetics
                         CosmeticMode.Spray => "选颜色后，按住鼠标左键沿外壳移动。",
                         CosmeticMode.Decal => "选择图案，再点击外壳贴一次。",
                         CosmeticMode.Replace => "选一张图片，点击外壳局部或「整壳换图」。",
-                        _ => "选择喷涂、贴花或换图。完成后拿回维修台。"
+                        _ => "选择喷涂、贴花或换图。"
                     };
                 }
+                if (atBooth && !confirming)
+                    message += "\n" + "喷绘完成后，对准物件按 E 拿起，带回维修台。";
                 if (!string.IsNullOrEmpty(message)) message += "\n";
                 message += CosmeticCatalog.Feedback;
                 if (message != lastStatus)
@@ -298,6 +300,8 @@ namespace BorderRepair.RepairProps.Cosmetics
             }
             finally { refreshing = false; }
         }
+
+        internal bool Confirming => confirming;
 
         public bool BlocksPointer(Vector2 screen)
         {
@@ -381,7 +385,7 @@ namespace BorderRepair.RepairProps.Cosmetics
         Text Label(Transform parent, string text, float width)
         {
             var rect = Rect("文字", parent);
-            var label = rect.gameObject.AddComponent<Text>();
+            var label = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>();
             label.font = font;
             label.fontSize = vr ? 26 : 14;
             label.color = Color.white;

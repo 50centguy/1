@@ -172,12 +172,23 @@ namespace BorderRepair.RepairProps
             if (dirty || builtTab != tab || signature != builtSignature) Rebuild(signature);
         }
 
+        public float BarHeight { get; private set; } = 34;
+
         // The arm bar sits under the view, centred in the free space left of the column, over the guide band.
         void RefreshBar(RectTransform area)
         {
             float right = area.rect.width - PanelRectTransform.rect.width - 16;
-            float width = Mathf.Min(right - 40, 760);
-            bar.sizeDelta = new Vector2(width, 34);
+            float width = Mathf.Min(right - 40, Mathf.Max(760, LayoutUtility.GetPreferredWidth(bar)));
+            BarHeight = Mathf.Max(34, LayoutUtility.GetPreferredHeight(bar));
+            bar.sizeDelta = new Vector2(width, BarHeight);
+            // The bar is shared by what the buttons have to say.
+            foreach (Transform child in bar)
+            {
+                var words = child.GetComponentInChildren<Text>(); var share = child.GetComponent<LayoutElement>();
+                if (words == null || share == null) continue;
+                float want = Mathf.Ceil(words.preferredWidth) + 26;   // the check square and the margins
+                if (Mathf.Abs(share.preferredWidth - want) > .5f) share.preferredWidth = want;
+            }
             float above = owner.Overlay != null ? owner.Overlay.BandTop : 80;
             bar.anchoredPosition = new Vector2(right / 2, above + 24);   // clear of the band's title tab
             var next = Op.Running ? null : Op.Next();
@@ -210,6 +221,7 @@ namespace BorderRepair.RepairProps
                 bool current = i == phase, done = i < phase || Op.Complete;
                 phaseChips[i].bg.color = current ? Accent : new Color(0, 0, 0, 0);
                 phaseChips[i].text.color = current ? Color.black : done ? Ok : Dim;
+                phaseChips[i].bg.GetComponent<LayoutElement>().flexibleWidth = Mathf.Max(1, global::BorderRepair.GameLocalization.Display(phaseChips[i].text.text).Length);
             }
             statusTitle.text = "当前阶段：" + SurgeryProcedureRuntime.PhaseLabels[phase];
             statusBody.text = Op.NextStepText;
@@ -227,7 +239,7 @@ namespace BorderRepair.RepairProps
             armLine.text = arm;
             armLine.color = owner.Working ? Info : owner.Aligned ? Ok : Dim;
             int straps = Table != null ? Table.StrapsClosed : 0, strapCount = Table != null ? Table.StrapCount : 0;
-            tableLine.text = "手术台：灯" + (Op.Get("lamp") == 1 ? "开" : "关") + " · 托盘" + (Op.Get("tray") == 1 ? "摆出" : "收起") + " · 束带 " + straps + "/" + strapCount;
+            tableLine.text = "手术台：灯" + (Op.Get("lamp") == 1 ? "开" : "关") + " · 托盘" + (Op.Get("tray") == 1 ? "摆出" : "收起") + (SurgeryPatientRuntime.Current?.UsedInhaler == true ? " · 已使用止痛吸入器" : " · 束带 " + straps + "/" + strapCount);
         }
 
         static SurgeryTableV2Runtime Table => SurgeryTableV2Runtime.Current;
@@ -326,7 +338,7 @@ namespace BorderRepair.RepairProps
             Section(content, "病人");
             Paragraph(content, 14, Ink).text = "森田 健二　3号吊机 · 老装卸工";
             Section(content, "诉求");
-            Paragraph(content, 14, Ink).text = "“右手动不了了。合同到期那天夜里，它自己就锁上了。”";
+            Paragraph(content, 14, Ink).text = "“右手动不了了。今早吊着重箱，它自己就锁上了。”";
             Section(content, "义体来历");
             Paragraph(content, 13, Ink).text = "老厂的重型吊机义手，用了十一年。厂家撤走、售后停服以后，老型号固件说锁就锁，手指僵在半握的位置。";
             Section(content, "手术备注");
@@ -383,7 +395,7 @@ namespace BorderRepair.RepairProps
 
         static RectTransform Row(Transform parent, int height, float spacing = 4)
         {
-            var row = Rect("Row", parent); Size(row, height);
+            var row = Rect("Row", parent); Size(row, height); row.GetComponent<LayoutElement>().preferredHeight = -1;   // at least this tall; grows with its widgets
             var group = row.gameObject.AddComponent<HorizontalLayoutGroup>(); group.spacing = spacing;
             group.childControlWidth = group.childControlHeight = true; group.childForceExpandWidth = true; group.childForceExpandHeight = false; return row;
         }
@@ -398,9 +410,10 @@ namespace BorderRepair.RepairProps
         Text Label(Transform parent, string value, int size, float height, Color? color = null)
         {
             var rect = Rect("Label", parent); Size(rect, height);
-            var text = rect.gameObject.AddComponent<Text>(); text.font = font; text.fontSize = size; text.text = value;
+            var text = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>(); text.font = font; text.fontSize = size; text.text = value;
             text.supportRichText = false; text.color = color ?? Ink; text.alignment = TextAnchor.MiddleLeft;
-            text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Truncate; text.raycastTarget = false; return text;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Truncate; text.raycastTarget = false;
+            rect.gameObject.AddComponent<HudFitBox>(); return text;
         }
 
         // Wrapped text whose layout height follows its own preferred height at the column's actual width.
@@ -408,7 +421,7 @@ namespace BorderRepair.RepairProps
         {
             var rect = Rect("Text", parent);
             var element = rect.gameObject.AddComponent<LayoutElement>(); element.minHeight = size + 4; element.flexibleWidth = 1;
-            var text = rect.gameObject.AddComponent<Text>(); text.font = font; text.fontSize = size; text.color = color; text.lineSpacing = 1.05f;
+            var text = rect.gameObject.AddComponent<global::BorderRepair.LocalizedText>(); text.font = font; text.fontSize = size; text.color = color; text.lineSpacing = 1.05f;
             text.supportRichText = false; text.alignment = TextAnchor.UpperLeft;
             text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow; text.raycastTarget = false; return text;
         }
