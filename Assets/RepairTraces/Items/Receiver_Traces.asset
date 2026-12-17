@@ -1,0 +1,763 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e81de63076dbd604fa0cd1af69507dde, type: 3}
+  m_Name: Receiver_Traces
+  m_EditorClassIdentifier: 
+  itemName: "\u4FE1\u53F7\u63A5\u6536\u5668\uFF08\u5C0F\u9065 \xB7 \u4E09\u53F7\u7BA1\u5ECA\u591C\u73ED\u5DE1\u68C0\uFF09"
+  prefab: {fileID: 1812049146409910213, guid: 8c9c76ba51f6fb04db1d77c05b8a1e47, type: 3}
+  ownerStatement: "\u673A\u5B50\u80FD\u4EAE\uFF0C\u5F00\u673A\u5168\u662F\u6C99\u6C99\u58F0\u3002\u6628\u665A\u5929\u7EBF\u7EBF\u4E00\u52FE\u5C31\u6454\u4E86\u3002\u5B83\u4EE5\u524D\u8FD8\u6CE1\u8FC7\u6D77\u6C34\u3002\u9891\u9053\u522B\u6E05\u3002\u5341\u4E00\u70B9\u5341\u4E03\u5206\u90A3\u4E2A\u65F6\u6BB5\uFF0C\u4E5F\u5E2E\u6211\u7559\u7740\u3002"
+  faults:
+  - id: 1
+    code: S1
+    category: 0
+    label: "\u540E\u76D6\u5185\u4FA7\u8BB0\u53F7\u300C07-B\u300D"
+    clue: "\u8BB0\u53F7\u7B14\u5199\u7684 07-B\uFF1A\u7BA1\u5ECA\u4E09\u53F7\u6BB5
+      B \u53E3\u7684\u67DC\u4F4D\u53F7\u3002\u5979\u628A\u673A\u5668\u5F53\u6210\u81EA\u5DF1\u5C97\u4F4D\u7684\u4E00\u90E8\u5206\u3002"
+    discovery: 0
+    relation: 3
+    statementQuote: 
+    threshold: 1
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 0
+      shape: 8
+      onlyPart: RX_RearCover
+      center: {x: 0.026, y: 0.142, z: -0.0174}
+      surfaceNormal: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.036, y: 0.014, z: 0.004}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 07-B
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 1
+  - id: 2
+    code: S2
+    category: 0
+    label: "\u540E\u76D6\u9876\u8FB9\u7684\u78D5\u75D5"
+    clue: "\u9876\u8FB9\u4E00\u6392\u77ED\u78D5\u75D5\uFF0C\u9AD8\u5EA6\u6B63\u597D\u662F\u5B89\u5168\u5E3D\u706F\u7684\u4F4D\u7F6E\uFF1A\u5979\u603B\u662F\u628A\u673A\u5668\u6302\u5728\u80F8\u524D\u3001\u4F4E\u5934\u94BB\u7BA1\u5ECA\u3002"
+    discovery: 0
+    relation: 3
+    statementQuote: 
+    threshold: 1
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 0
+      shape: 3
+      onlyPart: 
+      center: {x: 0, y: 0.176, z: -0.0215}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.06, y: 0.012, z: 0.006}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 9
+      width: 0.03
+      jitter: 0
+      seed: 3
+  - id: 3
+    code: A1
+    category: 1
+    label: "\u62E7\u82B1\u7684\u87BA\u4E1D\uFF08\u53F3\u4E0A\uFF09"
+    clue: "\u5341\u5B57\u69FD\u88AB\u78E8\u5706\uFF0C\u5468\u56F4\u4E00\u5708\u6253\u6ED1\u7684\u5212\u75D5\uFF1A\u6709\u4EBA\u7528\u4E0D\u5408\u9002\u7684\u8D77\u5B50\u786C\u62E7\u8FC7\u3002\u8981\u6362\u53D6\u4E1D\u5668\u624D\u80FD\u62C6\u3002"
+    discovery: 0
+    relation: 3
+    statementQuote: 
+    threshold: 0.8
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 0
+      shape: 4
+      onlyPart: 
+      center: {x: -0.044, y: 0.174, z: -0.0215}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.018, y: 0.018, z: 0.008}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 16
+      width: 0.025
+      jitter: 0
+      seed: 7
+    - layer: 5
+      shape: 2
+      onlyPart: 
+      center: {x: -0.044, y: 0.174, z: -0.0215}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.011, y: 0.011, z: 0.008}
+      strength: 0.9
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.12
+      jitter: 0
+      seed: 1
+  - id: 4
+    code: A2
+    category: 1
+    label: "\u58F3\u7F1D\u5200\u75D5 + \u5361\u6263\u88C2\u7EB9"
+    clue: "\u540E\u76D6\u53F3\u7F1D\u4E00\u6392\u5200\u5C16\u64AC\u7684\u53E3\u5B50\uFF0C\u9876\u90E8\u5361\u6263\u6709\u88C2\u7EB9\uFF1A\u6709\u4EBA\u6CA1\u627E\u5230\u87BA\u4E1D\uFF0C\u76F4\u63A5\u7528\u5200\u64AC\u8FC7\u3002"
+    discovery: 0
+    relation: 2
+    statementQuote: "\u6628\u665A\u5929\u7EBF\u7EBF\u4E00\u52FE\u5C31\u6454\u4E86"
+    threshold: 0.8
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 0
+      shape: 3
+      onlyPart: 
+      center: {x: -0.055, y: 0.11, z: -0.0215}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.012, y: 0.06, z: 0.008}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 10
+      width: 0.06
+      jitter: 0
+      seed: 11
+    - layer: 0
+      shape: 7
+      onlyPart: RX_StripLatch
+      center: {x: 0.061, y: 0.1945, z: -0.003}
+      surfaceNormal: {x: 0, y: 1, z: 0}
+      up: {x: 0, y: 0, z: 1}
+      size: {x: 0.01, y: 0.019, z: 0.004}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.08
+      jitter: 0
+      seed: 5
+  - id: 5
+    code: A5
+    category: 1
+    label: "\u4E3B\u677F\u4E0A\u7684\u574F\u710A\u70B9"
+    clue: "\u7070\u800C\u7C97\u7684\u51B7\u710A\u3001\u70EB\u9ED1\u7684\u5143\u4EF6\u3001\u4E24\u4E2A\u5143\u4EF6\u88AB\u9521\u8FDE\u5728\u4E00\u8D77\uFF1A\u4E4B\u524D\u6709\u4EBA\u7528\u4E0D\u5408\u9002\u7684\u70D9\u94C1\u8865\u8FC7\u3002\u8981\u5148\u5438\u6389\u91CD\u710A\u3002"
+    discovery: 0
+    relation: 3
+    statementQuote: 
+    threshold: 0.8
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 3
+      shape: 5
+      onlyPart: RX_Mainboard
+      center: {x: -0.024, y: 0.121, z: -0.0064}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.018, y: 0.01, z: 0.004}
+      strength: 1
+      color: {r: 0.6, g: 0.6, b: 0.57, a: 1}
+      text: 
+      count: 7
+      width: 0.035
+      jitter: 0
+      seed: 21
+    - layer: 0
+      shape: 5
+      onlyPart: RX_Mainboard
+      center: {x: -0.024, y: 0.121, z: -0.0064}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.018, y: 0.01, z: 0.004}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 7
+      width: 0.035
+      jitter: 0
+      seed: 21
+    - layer: 3
+      shape: 9
+      onlyPart: RX_Mainboard
+      center: {x: -0.0093, y: 0.1085, z: -0.0085}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.009, y: 0.008, z: 0.008}
+      strength: 1
+      color: {r: 0.05, g: 0.035, b: 0.025, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 4
+    - layer: 0
+      shape: 2
+      onlyPart: RX_Mainboard
+      center: {x: -0.0093, y: 0.1085, z: -0.0064}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.01, y: 0.01, z: 0.004}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.1
+      jitter: 0
+      seed: 1
+    - layer: 3
+      shape: 0
+      onlyPart: RX_Mainboard
+      center: {x: -0.0058, y: 0.1085, z: -0.0064}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.004, y: 0.0016, z: 0.004}
+      strength: 1
+      color: {r: 0.72, g: 0.72, b: 0.7, a: 1}
+      text: 
+      count: 8
+      width: 0.2
+      jitter: 0
+      seed: 1
+    - layer: 0
+      shape: 0
+      onlyPart: RX_Mainboard
+      center: {x: -0.0058, y: 0.1085, z: -0.0064}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.004, y: 0.0016, z: 0.004}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.2
+      jitter: 0
+      seed: 1
+  - id: 6
+    code: A6
+    category: 1
+    label: "\u8FDB\u6C34\u8D34\u7EB8\u53D8\u7EA2"
+    clue: "\u8FDB\u6C34\u6307\u793A\u8D34\u5DF2\u7ECF\u53D8\u7EA2\uFF1A\u548C\u5979\u8BF4\u7684'\u6CE1\u8FC7\u6D77\u6C34'\u5BF9\u5F97\u4E0A\u3002"
+    discovery: 0
+    relation: 1
+    statementQuote: "\u5B83\u4EE5\u524D\u8FD8\u6CE1\u8FC7\u6D77\u6C34"
+    threshold: 0.6
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 3
+      shape: 0
+      onlyPart: RX_Mainboard
+      center: {x: -0.022, y: 0.104, z: -0.0064}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.006, y: 0.006, z: 0.004}
+      strength: 1
+      color: {r: 0.82, g: 0.1, b: 0.08, a: 1}
+      text: 
+      count: 8
+      width: 0.1
+      jitter: 0
+      seed: 1
+    - layer: 0
+      shape: 1
+      onlyPart: RX_Mainboard
+      center: {x: -0.022, y: 0.104, z: -0.0064}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.008, y: 0.008, z: 0.004}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.12
+      jitter: 0
+      seed: 1
+  - id: 7
+    code: A6-UV
+    category: 1
+    label: "\u7D2B\u5916\u7EBF\u4E0B\u7684\u6C34\u4F4D\u7EBF"
+    clue: "\u7D2B\u5916\u706F\u4E0B\u6709\u4E00\u6761\u76D0\u5206\u7559\u4E0B\u7684\u6C34\u4F4D\u7EBF\uFF0C\u6BD4\u7535\u6C60\u9AD8\u3001\u6DF9\u8FC7\u534A\u5757\u4E3B\u677F\uFF1A\u5979\u8BF4'\u6CE1\u8FC7'\uFF0C\u4F46\u6C34\u4F4D\u6BD4\u5979\u8BF4\u7684\u6DF1\uFF0C\u800C\u4E14\u6709\u4E24\u6761\u7EBF\u2014\u2014\u6CE1\u8FC7\u4E0D\u6B62\u4E00\u6B21\u3002"
+    discovery: 2
+    relation: 2
+    statementQuote: "\u5B83\u4EE5\u524D\u8FD8\u6CE1\u8FC7\u6D77\u6C34"
+    threshold: 0.8
+    enabled: 1
+    intensity: 1
+    uvOnly: 1
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 0
+      shape: 6
+      onlyPart: 
+      center: {x: 0, y: 0.132, z: -0.009}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.11, y: 0.006, z: 0.013}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.014
+      jitter: 0
+      seed: 8
+    - layer: 0
+      shape: 6
+      onlyPart: 
+      center: {x: 0, y: 0.094, z: -0.009}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.11, y: 0.005, z: 0.013}
+      strength: 0.6
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.01
+      jitter: 0
+      seed: 9
+  - id: 8
+    code: S3
+    category: 0
+    label: "\u5C04\u9891\u63D2\u5EA7\u8FB9\u7684\u76D0\u6E0D"
+    clue: "\u767D\u8272\u76D0\u58F3\u4E0B\u9762\u662F\u4E00\u5708\u7EFF\u8272\u8150\u8680\uFF1A\u6D77\u6C34\u5C31\u662F\u4ECE\u8FD9\u91CC\u8FDB\u53BB\u7684\uFF0C\u6C99\u6C99\u58F0\u7684\u539F\u56E0\u3002"
+    discovery: 1
+    relation: 1
+    statementQuote: "\u5F00\u673A\u5168\u662F\u6C99\u6C99\u58F0"
+    threshold: 0.7
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 1
+      shape: 9
+      onlyPart: RX_RF_Daughterboard_Fault
+      center: {x: -0.022, y: 0.158, z: -0.0125}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.022, y: 0.014, z: 0.006}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 13
+    - layer: 4
+      shape: 9
+      onlyPart: RX_RF_Daughterboard_Fault
+      center: {x: -0.022, y: 0.158, z: -0.0125}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.022, y: 0.014, z: 0.006}
+      strength: 1
+      color: {r: 0.9, g: 0.89, b: 0.84, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 13
+    - layer: 3
+      shape: 5
+      onlyPart: RX_RF_Daughterboard_Fault
+      center: {x: -0.022, y: 0.158, z: -0.0125}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.016, y: 0.01, z: 0.006}
+      strength: 1
+      color: {r: 0.22, g: 0.42, b: 0.32, a: 1}
+      text: 
+      count: 12
+      width: 0.06
+      jitter: 0
+      seed: 17
+  - id: 9
+    code: C3
+    category: 3
+    label: "\u78E8\u6389\u7F16\u53F7\u7684\u82AF\u7247"
+    clue: "DSP \u82AF\u7247\u8868\u9762\u88AB\u78E8\u8FC7\uFF0C\u91CD\u5370\u7684\u5B57\u6B6A\u6B6A\u626D\u626D\uFF08RF2209A\uFF09\u3002\u64E6\u6389\u6D82\u5C42\uFF0C\u4E0B\u9762\u523B\u7740\u771F\u7F16\u53F7
+      TX7741K\uFF1A\u8FD9\u662F\u4ECE\u522B\u7684\u673A\u5668\u4E0A\u62C6\u4E0B\u6765\u7684\u7FFB\u65B0\u4EF6\u3002"
+    discovery: 1
+    relation: 3
+    statementQuote: 
+    threshold: 0.65
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 2
+      shape: 8
+      onlyPart: RX_Mainboard
+      center: {x: 0.0118, y: 0.1443, z: -0.0079}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.01, y: 0.004, z: 0.003}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: TX7741K
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 1
+    - layer: 1
+      shape: 0
+      onlyPart: RX_Mainboard
+      center: {x: 0.0118, y: 0.1443, z: -0.0079}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.0118, y: 0.0118, z: 0.003}
+      strength: 0.8
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 1
+    - layer: 4
+      shape: 0
+      onlyPart: RX_Mainboard
+      center: {x: 0.0118, y: 0.1443, z: -0.0079}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.0118, y: 0.0118, z: 0.003}
+      strength: 1
+      color: {r: 0.09, g: 0.09, b: 0.1, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 1
+    - layer: 4
+      shape: 8
+      onlyPart: RX_Mainboard
+      center: {x: 0.0118, y: 0.1418, z: -0.0079}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.01, y: 0.004, z: 0.003}
+      strength: 1
+      color: {r: 0.85, g: 0.85, b: 0.8, a: 1}
+      text: RF2209A
+      count: 8
+      width: 0.04
+      jitter: 1
+      seed: 31
+    - layer: 0
+      shape: 3
+      onlyPart: RX_Mainboard
+      center: {x: 0.0118, y: 0.1443, z: -0.0079}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.0118, y: 0.0118, z: 0.003}
+      strength: 0.6
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 14
+      width: 0.02
+      jitter: 0
+      seed: 33
+  - id: 10
+    code: C4
+    category: 3
+    label: "\u524D\u4E3B\u4EBA\u7684\u6B8B\u7559\u8BB0\u5FC6"
+    clue: "\u7F13\u5B58\u82AF\u7247\u91CC\u8FD8\u6709\u4E00\u6BB5\u4E0D\u5C5E\u4E8E\u5C0F\u9065\u7684\u8BB0\u5FC6\u7247\u6BB5\u3002\u8BFB\u8FD8\u662F\u5220\uFF1F\u8BFB\u4E86\u53EF\u80FD\u662F\u5047\u7684\uFF0C\u5220\u4E86\u5C31\u518D\u4E5F\u6CA1\u6CD5\u6838\u5BF9\u3002"
+    discovery: 0
+    relation: 1
+    statementQuote: "\u5341\u4E00\u70B9\u5341\u4E03\u5206\u90A3\u4E2A\u65F6\u6BB5\uFF0C\u4E5F\u5E2E\u6211\u7559\u7740"
+    threshold: 1
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 1
+    memoryText: "23:17  \u7BA1\u5ECA\u4E09\u53F7\u6BB5 B \u53E3\u3002\n\"\u54E5\uFF0C\u4F60\u90A3\u8FB9\u8FD8\u6709\u4FE1\u53F7\u5417\uFF1F\u6211\u5C31\u5728\u8FD9\u513F\u7B49\u3002\"\n\u4E4B\u540E\u662F\u5341\u4E8C\u5206\u949F\u7684\u6C99\u6C99\u58F0\u3002"
+    memoryIsFake: 1
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 0
+      shape: 1
+      onlyPart: RX_Mainboard
+      center: {x: 0.0078, y: 0.1083, z: -0.0064}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.0085, y: 0.0085, z: 0.004}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.1
+      jitter: 0
+      seed: 1
+    - layer: 0
+      shape: 0
+      onlyPart: RX_Mainboard
+      center: {x: 0.0078, y: 0.1083, z: -0.0094}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.0055, y: 0.0055, z: 0.003}
+      strength: 0.5
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.1
+      jitter: 0
+      seed: 1
+  - id: 11
+    code: B1
+    category: 2
+    label: "\u522B\u5BB6\u96F6\u4EF6\uFF08\u91D1\u7EE7\u5F0F\uFF09"
+    clue: "\u539F\u88C5\u5C04\u9891\u5C0F\u677F\u65E9\u5C31\u505C\u4EA7\u4E86\u3002\u6362\u4E0A\u6765\u7684\u662F\u53E6\u4E00\u53F0\u673A\u5668\u7684\u677F\u5B50\uFF0C\u989C\u8272\u3001\u6750\u8D28\u90FD\u4E0D\u4E00\u6837\u3002\u7559\u75D5\u4FEE\uFF1A\u63CF\u91D1\u8FB9\uFF0C\u4E0B\u4E00\u4E2A\u4FEE\u7684\u4EBA\u4E00\u773C\u5C31\u77E5\u9053\uFF1B\u9690\u5F62\u4FEE\uFF1A\u770B\u8D77\u6765\u50CF\u539F\u4EF6\u3002"
+    discovery: 100
+    relation: 3
+    statementQuote: 
+    threshold: 1
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 2
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: RX_RF_Daughterboard_Fault
+    replacementPart: RX_RF_Daughterboard_New
+    stamps: []
+  - id: 12
+    code: S4
+    category: 0
+    label: "\u7535\u6C60\u80CC\u9762\u7684\u80F6\u5E26\u300C02:10\u300D"
+    clue: "\u80F6\u5E26\u4E0A\u5199\u7740\"\u54E5 02:10 \u522B\u5173\"\uFF1A\u591C\u73ED\u4EA4\u63A5\u7684\u65F6\u95F4\uFF0C\u5979\u54E5\u54E5\u7684\u73ED\u3002"
+    discovery: 0
+    relation: 3
+    statementQuote: 
+    threshold: 1
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 3
+      shape: 0
+      onlyPart: RX_BatteryCassette
+      center: {x: 0.012, y: 0.074, z: -0.012}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.034, y: 0.013, z: 0.006}
+      strength: 1
+      color: {r: 0.78, g: 0.72, b: 0.52, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 1
+    - layer: 3
+      shape: 8
+      onlyPart: RX_BatteryCassette
+      center: {x: 0.012, y: 0.074, z: -0.012}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.028, y: 0.009, z: 0.006}
+      strength: 0.4
+      color: {r: 0.12, g: 0.1, b: 0.08, a: 1}
+      text: 02:10
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 1
+    - layer: 0
+      shape: 8
+      onlyPart: RX_BatteryCassette
+      center: {x: 0.012, y: 0.074, z: -0.012}
+      surfaceNormal: {x: 0, y: 0, z: -1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.028, y: 0.009, z: 0.006}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 02:10
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 1
+  - id: 13
+    code: S5
+    category: 0
+    label: "\u9876\u6761\u4E0A\u7684\u5B89\u5168\u8D34"
+    clue: "\u892A\u8272\u7684\u6E2F\u52A1\u5B89\u5168\u8D34\"\u4E0B\u4E95\u524D\u62A5\u547C\u53F7\"\uFF1A\u8FD9\u53F0\u673A\u5668\u8DDF\u7740\u5979\u4E0B\u8FC7\u5F88\u591A\u6B21\u4E95\u3002"
+    discovery: 0
+    relation: 3
+    statementQuote: 
+    threshold: 1
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 3
+      shape: 0
+      onlyPart: RX_TopStrip
+      center: {x: -0.02, y: 0.1945, z: -0.003}
+      surfaceNormal: {x: 0, y: 1, z: 0}
+      up: {x: 0, y: 0, z: 1}
+      size: {x: 0.034, y: 0.014, z: 0.004}
+      strength: 1
+      color: {r: 0.72, g: 0.58, b: 0.24, a: 1}
+      text: 
+      count: 8
+      width: 0.05
+      jitter: 0
+      seed: 1
+    - layer: 0
+      shape: 8
+      onlyPart: RX_TopStrip
+      center: {x: -0.02, y: 0.1945, z: -0.003}
+      surfaceNormal: {x: 0, y: 1, z: 0}
+      up: {x: 0, y: 0, z: 1}
+      size: {x: 0.03, y: 0.009, z: 0.004}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: CALL
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 1
+  - id: 20
+    code: G
+    category: 0
+    label: "\u63E1\u6301\u7684\u624B\u57A2"
+    clue: "\u53F3\u4FA7\u8FB9\u6761\u548C C \u952E\u88AB\u78E8\u4EAE\u3001\u53D1\u9ED1\uFF1A\u5979\u662F\u53F3\u624B\u62FF\u7740\u3001\u62C7\u6307\u6309
+      C \u952E\u3002"
+    discovery: 100
+    relation: 3
+    statementQuote: 
+    threshold: 1
+    enabled: 1
+    intensity: 1
+    uvOnly: 0
+    choice: 0
+    memoryText: 
+    memoryIsFake: 0
+    originalPart: 
+    replacementPart: 
+    stamps:
+    - layer: 7
+      shape: 10
+      onlyPart: 
+      center: {x: -0.07, y: 0.11, z: -0.004}
+      surfaceNormal: {x: -1, y: 0, z: 0}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.05, y: 0.09, z: 0.05}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 1
+    - layer: 6
+      shape: 10
+      onlyPart: 
+      center: {x: 0.07, y: 0.11, z: -0.004}
+      surfaceNormal: {x: 1, y: 0, z: 0}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.05, y: 0.09, z: 0.05}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 2
+    - layer: 7
+      shape: 10
+      onlyPart: 
+      center: {x: -0.02, y: 0.13, z: 0.016}
+      surfaceNormal: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.022, y: 0.02, z: 0.016}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 3
+    - layer: 6
+      shape: 10
+      onlyPart: 
+      center: {x: 0.031, y: 0.13, z: 0.016}
+      surfaceNormal: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      size: {x: 0.022, y: 0.02, z: 0.016}
+      strength: 1
+      color: {r: 1, g: 1, b: 1, a: 1}
+      text: 
+      count: 8
+      width: 0.04
+      jitter: 0
+      seed: 4

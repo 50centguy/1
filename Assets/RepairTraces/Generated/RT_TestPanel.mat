@@ -1,0 +1,120 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &-6395984038238109763
+MonoBehaviour:
+  m_ObjectHideFlags: 11
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d0353a89b1f911e48b9e16bdc9f2e058, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  version: 10
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: RT_TestPanel
+  m_Shader: {fileID: -6465566751694194690, guid: f8b0b924ebd7046dbfa85a856e4682c8, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 2
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses:
+  - MOTIONVECTORS
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _AgeMask:
+        m_Texture: {fileID: 2800000, guid: cd59230717b69d445b1863a04a7c5320, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BaseMap:
+        m_Texture: {fileID: 2800000, guid: 3798925a31a67a94f91dd8f16505c7bb, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BumpMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _CoatMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MetallicGlossMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _OcclusionMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PatchMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _TraceMask:
+        m_Texture: {fileID: 2800000, guid: 1db446de3e4bbab4b9bfac147626241a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _WipeMask:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - unity_Lightmaps:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - unity_LightmapsInd:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - unity_ShadowMasks:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AgeRust: 0.6
+    - _DirtAmount: 1
+    - _DissolveSoftness: 0.06
+    - _EdgeWearAmount: 1
+    - _EdgeWidth: 0.05
+    - _GrimeAmount: 1
+    - _Handedness: 1
+    - _ParallaxDepth: 0.03
+    - _PartSwap: 0
+    - _QueueControl: 0
+    - _QueueOffset: 0
+    - _RustAmount: 1
+    - _ScanOnly: 1
+    - _SeamStyle: 1
+    - _SourceMaps: 0
+    - _TraceAmbient: 0.06
+    - _TraceStrength: 1
+    - _UseAge: 1
+    m_Colors:
+    - _BaseTint: {r: 1, g: 1, b: 1, a: 1}
+    - _DirtColor: {r: 0.10999996, g: 0.09499996, b: 0.06999998, a: 1}
+    - _EdgeColor: {r: 2.4, g: 0.95, b: 0.25, a: 1}
+    - _GrimeColor: {r: 0.079999976, g: 0.064999975, b: 0.049999982, a: 1}
+    - _MetalColor: {r: 0.78, g: 0.76, b: 0.7, a: 1}
+    - _RevealColor: {r: 1.6, g: 1, b: 0.3, a: 1}
+    - _RustColor: {r: 0.45, g: 0.19999996, b: 0.06999998, a: 1}
+    - _SeamColor: {r: 1, g: 0.72, b: 0.27999997, a: 1}
+    - _SwapColor: {r: 0.62, g: 0.41999996, b: 0.35999998, a: 1}
+    - _UvColor: {r: 1.1, g: 1.6, b: 0.35, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
